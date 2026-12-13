@@ -1,0 +1,1018 @@
+================================================================================
+DeveloperNotes.txt — SISploits project knowledge for future maintainers
+(mostly for a future AI assistant or a human picking this up cold)
+Last updated: 2026-12-12 (vscan2026 v2.4.0 observation-plugin layer, netmap2026 v1.1.0
+after cross-checking port state against nmap 7.98, orchestrate2026 v1.2.3 carrying the
+plugin observation into the combined report. Suites: vscan 15 checks / 49 unit tests,
+netmap 31 checks, orchestrator 72 checks - all passing on the headless dev host
+================================================================================
+Network identifiers in the run records below are written by role rather than as live
+addresses, so the published repository does not name a network: "this host" is the
+machine the tools ran on, "the local interface" is the interface they used, "the
+resolver" and "the gateway" are the two addresses that answered DNS, and "segment host
+A", "B" and "C" are other addresses on the same /24. The counts are exactly as measured.
+Scan output files and the CVE cache are not committed.
+
+0. WHAT THIS PROJECT IS
+--------------------------------------------------------------------------------
+A family of single-file, READ-ONLY, defensive (blue/purple team) security
+tools, written in bash + python3 (STDLIB ONLY — no pip installs, no deps).
+Currently two tools exist; a third is planned:
+
+  1. vscan2026.sh   — CVE vulnerability scanner (version/config-based matching
+                      against an all-years CVE cache), HTML remediation report.
+                      v2.3.0 as of 2026-12-11.
+  2. cfgscan2026.sh — configuration & best-practices scanner (non-CVE checks:
+                      default credentials, anonymous/misconfigured services,
+                      weak TLS, file perms, hardening, exposed endpoints).
+                      v1.0.0 as of 2026-12-07.
+  3. netmap (future) — network discovery + host/port/service mapper (nmap-based).
+                      Not yet written. Intended to feed cfgscan2026's --hosts.
+
+Design rules that apply to ALL tools in the family (user requirements, do not
+break these):
+  * READ-ONLY. No payloads, no weaponization, no state changes. Safe to run in
+    production. The only "actions" that touch state are authentication attempts
+    in cfgscan's credential module — and those are HARD-GATED behind explicit
+    user approval with a printed danger disclosure (see §6).
+  * Single file per tool. bash wrapper + embedded python (heredoc) extracted to
+    a mktemp file at runtime.
+  * python3 stdlib only. Optional binaries (ssh, sshpass, openssl, nmap) may be
+    used IF PRESENT, with graceful degradation and honest notes when absent.
+  * Honest reporting: unverifiable findings are labeled POTENTIAL/"verify
+    manually" rather than guessed. Exit codes communicate severity.
+  * The user relies on the assistant's verification (they have NOT run the
+    tools themselves). Fact-check top findings against authoritative sources
+    before claiming accuracy. Be honest about testing status and gaps.
+
+1. FILE MAP (as of 2026-12-07, updated 2026-12-12)
+--------------------------------------------------------------------------------
+  <repository root>/
+    vscan2026.sh          CVE scanner (v2.4.0, ~140KB)
+    cfgscan2026.sh        config scanner (v1.0.0)          [new 2026-12-07]
+    detections.json       centralized data file, format 2: curated checks + 47
+                          observation plugins + manual_verification record
+    vscan2026_data/       vscan cache folder (next to script, portable):
+        cve_cache.json    ~231MB, 111,314 CVE records (all years)
+        distro_status.json USN fix map, format 2, 9,035 CVEs on "resolute"
+        tracker_status.json per-CVE Ubuntu tracker verdicts (fetched live,
+                           cached; grows each scan)
+        kev.json          CISA KEV cache (1,814 entries)
+    README-vscan2026.md   plain-language quick-start (honest caveats section)
+    README-cfgscan2026.md quick-start for cfgscan            [new 2026-12-07]
+    NOTES.md              living technical doc for vscan (sections 1-9)
+    DeveloperNotes.txt    THIS FILE — full context for future AI
+    tests/run_tests.sh    15-group automated suite for vscan (49 unit tests)
+    tests/test_core.py    vscan unit tests
+    tests/vscan_core.py   extracted vscan core (regenerable — see §4)
+    tests/run_tests_cfg.sh cfgscan smoke suite              [new 2026-12-07]
+    netmap2026.sh         network discovery/mapper (v1.1.0) [new 2026-12-10]
+    README-netmap2026.md  plain-language quick-start for netmap [new 2026-12-10]
+    tests/run_tests_net.sh netmap smoke suite, nmap cross-check [new 2026-12-10]
+    orchestrate2026.sh      one-stop assessment runner / TUI (v1.2.3) [new 2026-12-11]
+    README-orchestrate2026.md quick-start for the runner    [new 2026-12-11]
+    tests/run_tests_orch.sh runner suite, 72 checks         [new 2026-12-11]
+    versions/             archived prior versions as .tar.gz. Kept OUTSIDE the published
+                          repository and not committed: the historical snapshots contained
+                          environment-specific detail (account name, real addresses,
+                          compiled file paths). Where a section below says "Archived:", it
+                          refers to that private rollback record.
+                          Rollback rule for the published repo: re-archive before changing a
+                          tool, and keep the archive redacted the same way as the docs.
+    (no scan outputs are committed: report.html, assess-report.*, netmap-report.*, the CSVs
+     and the per-run logs live in each tool's output dir and are ignored)
+
+2. VSCAN2026.SH — ARCHITECTURE (the template for the family)
+--------------------------------------------------------------------------------
+  * bash wrapper (lines 1-42) resolves its own dir (readlink -f "$0") →
+    VSCAN_SCRIPT_DIR, exports it, writes the python bundle to a mktemp file
+    and runs it. TUI mode preserves stdin for interactivity.
+  * The python core ends with a marker line `VSCAN_PY_BUNDLE_2026` (the
+    heredoc delimiter). Tests extract the core with:
+        END=$(grep -n '^VSCAN_PY_BUNDLE_2026$' vscan2026.sh | cut -d: -f1)
+        sed -n "43,$((END-1))p" vscan2026.sh > tests/vscan_core.py
+    cfgscan2026.sh uses the same pattern with delimiter CFGSCAN_PY_BUNDLE_2026.
+  * Confidence semantics: VERIFIED (service fingerprint) > CONFIRMED >
+    POTENTIAL. Priority: P0 = KEV + confirmed, P1, P2, P3; potential findings
+    never reach P0/P1 (except KEV).
+  * Exit codes: 0 = no P0/P1 findings, 1 = P0/P1 present, 2 = error/guard.
+    NOTE: on the dev host a scan exits 1 — there is ONE REAL P0
+    (CVE-2026-111497, Node2Shell; host nodejs 24.15.0 < 24.22.1 is an
+    upstream KEV-listed RCE). This is CORRECT behavior.
+
+2a. Cache mechanics (user requirements — do not break):
+  * Script NEVER auto-updates the cache. Updates only via `--update` (full,
+    or `--since YEAR`) / `--update-inc` (differential, new+modified CVEs).
+    `--cache-info` shows age/coverage. Cache freshness is visible in logs and
+    the report.
+  * Cache lives in `vscan2026_data/` NEXT TO THE SCRIPT (portable). Older
+    layouts (v1 home-dir ~/.cache/vscan2026/, v2.1 files beside the script)
+    auto-migrate in AND the redundant originals get DELETED
+    (_drop_stale_legacy) — the CVE cache alone is 230MB.
+  * VSCAN_CACHE_DIR=/some/dir overrides everything; when set, legacy fallbacks
+    are deliberately disabled (tests depend on this).
+  * Data sources & quirks (learned the hard way):
+      - USN notices: https://ubuntu.com/security/notices.json?limit=20&release=<codename>
+        (~0.66s/page; 35 pages for resolute).
+      - Per-CVE tracker: https://ubuntu.com/security/cves/<CVE>.json
+        (packages[].statuses[] per release; kernel JSONs ~1.3MB — do NOT
+        fetch per-CVE at scale; 404s exist for untracked CVEs → keep
+        finding POTENTIAL, that's the conservative verdict).
+      - KEV: https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+      - NVD 2.0: `%2B` for `+`, ≤120-day windows, 5 req/30s unauth;
+        NVD_API_KEY env raises limits.
+      - Debian tracker JSON (97MB, reachable) deferred as future work.
+
+2b. v2.2.0 accuracy architecture (the five root causes of kernel FPs, all fixed):
+    1. CPE `update` field folding: parse_cpe() folds `linux_kernel 7.0:rc1`
+       → `7.0rc1` so it cannot prefix-match a released `7.0.0`. (The
+       CVE-2026-31431 "CopyFail" kernel FP mechanism.)
+    2. Kernel matches upstream ranges on BASE version only
+       (kernel_base_version()); such matches degrade CONFIRMED → POTENTIAL.
+       kernel_flavor_source() maps uname suffix → Ubuntu source name
+       (`-generic`→`linux`, `-aws`→`linux-aws`, handles `-64k`/`-lowlatency`).
+    3. USN parsing keeps ONLY `is_source` entries keyed by exact source name
+       (parse_usn_notice()) — flavor fixes (linux-aws etc.) can never
+       masquerade as the generic kernel's fix. This alone killed 257 bogus
+       kernel P1s.
+    4. cmdline→dpkg resolution (_dpkg_version_for()): distro-managed products
+       found via cmdline resolve to the installed dpkg version
+       (`distro_resolved`); pip/npm upstream installs keep upstream semantics.
+       PIP_NAME_REWRITE = {"docker": "docker-py"} (python SDK ≠ engine).
+    5. OS-level CPE findings (canonical:ubuntu_linux etc.) — previously
+       SKIPPED verification entirely; the user spotted this on
+       CVE-2026-31431. Now verified through the OS kernel's authoritative fix
+       state (USN row for the kernel flavor source; else tracker). not-affected
+       or released-fix ≤ installed kernel → platform claim dropped; a
+       vulnerable kernel keeps it POTENTIAL (an OS CPE alone never confirms
+       an install); tracker 404 → stays POTENTIAL. Also: ESM-only USN fixes
+       downgrade to POTENTIAL with a note; verify_with_tracker() confirms/
+       drops high-priority findings via per-CVE tracker fetches (cached under
+       _TRACKER_LOCK, prefetched with ThreadPoolExecutor(6), cap 64 upstream
+       candidates sorted by score).
+
+2c. Measured numbers on the dev host (fully patched Ubuntu 26.04.1 "resolute",
+    kernel 7.0.0-44-generic/dpkg 7.0.0-44.44, nodejs upstream 24.15.0,
+    pillow 12.1.1 pip, firefox snap transitional 1:1snap1-0ubuntu9.1):
+      v2.1: 4,288 findings, 2 P0, 363 P1 (257 bogus kernel P1s)
+      v2.2.0: 4,248 findings, 1 P0, 62 P1, kernel P0/P1 = 0
+      (3,176 kernel findings, ALL POTENTIAL — structural: pre-7.0.0-series
+      kernel CVEs never get resolute USNs; per-CVE kernel fetches not viable
+      at scale). USN pass drops ~4,296 patched findings. All 62 P1 CONFIRMED
+      findings were fact-checked 1:1 (Ubuntu tracker + NVD + PyPI/nodejs):
+      they are pip/upstream installs whose upstream fix versions exist
+      (pillow 13.0.0, pyjwt 2.15.1, urllib3 2.8.0, cryptography 51.0.1,
+      pip 26.3, click 8.5.1, httplib2 0.32.1, jaraco-context 6.1.2).
+      Ubuntu backports into the SAME upstream version, so distro patch state
+      does NOT exonerate a pip copy — conservative verdict is correct.
+    Scan takes ~62s (dominated by loading the 230MB cache); tracker fetches
+    are cached so repeat scans don't refetch.
+
+2d. Remaining honest noise (documented in README/NOTES — keep it honest):
+      - kernel potential list structurally large (see above);
+      - commit-id bounds cannot be ordered against a released version, so
+        membership is not computable. Manual check on 2026-12-11 (40-finding
+        random sample of the kernel findings vs the Ubuntu tracker, resolute /
+        source `linux`): 16 already fixed in the running kernel, 8
+        not-affected, 11 needed, 5 pending -> 24 of 40 were not valid as
+        reported; the cause was `vcmp` ordering a hash as if it were a version
+        (the answer depended on the hash's leading digits: 1,978 matched by
+        luck, 1,615 were dropped). Fixed in v2.3.0: `version_in_range()`
+        returns None for such bounds and for non-version strings, findings are
+        labelled `membership: unverified`, the report/console/JSON state the
+        counts, and cached tracker verdicts settle what is already known
+        without new fetches. Re-run, same host+cache: kernel 3,176 -> 4,791
+        (3,617 unverified + 1,174 computable), total 4,247 -> 5,397, P0/P1
+        unchanged (1 P0 / 62 P1) - every error found sits in the potential
+        layer;
+      - snap versions are read read-only from `snap list` and compared as
+        upstream builds; the transitional shim (1:1snap1-0ubuntu9.1) is
+        packaging metadata, not a version, so the 481 firefox findings on this
+        host disappear (snap 162.0-1 is ahead of every fix target). With no
+        `snap` tool the shim records no version -> no claim;
+      - dpkg comparisons honour epochs (`dpkg_cmp`) and CPE ranges compare the
+        upstream part only (epoch is packaging metadata). No decision changed
+        on this host - no epoch-mismatched USN comparison exists - but the
+        comparison is now correct rather than accidentally right;
+      - pip packages follow upstream fix versions;
+      - SSH authenticated mode (--ssh-user/--ssh-pass) exercised once on 2026-12-11
+        against loopback with sshpass installed: the login failed (no working
+        credential), so a successful login is still unverified; the attempt left one
+        host key in ~/.ssh/known_hosts, which is the side effect the tool states;
+      - Debian tracker bulk source deferred.
+
+ 2e. v2.2.1 (2026-12-11): the credential route. A password can arrive through the
+     environment (VSCAN_SSH_PASS) instead of --ssh-pass, which keeps it out of the
+     process list. The tool names which route it saw, in the run output and in the
+     JSON document (credential_source), so a route that silently drops the credential
+     cannot be mistaken for a working one. --help documents both. Suite: 11 checks.
+
+ 2f. v2.3.0 (2026-12-11): the patch layer says what it cannot decide. Manual check
+     of the patch findings on this host (a 40-finding random sample against the
+     Ubuntu tracker, resolute / source linux): 24 of 40 were not valid as reported.
+     The cause was logic, not stale data - a git commit id has no order against a
+     released version, so the membership test was answering from the hash's leading
+     digits. v2.3.0: version_in_range() returns None for commit-id bounds and for
+     installed strings that are not a version, callers may not present None as a
+     match, and findings carry membership "unverified"; snap packages are inventoried
+     from `snap list` (read-only) and the transitional dpkg shim records no version,
+     so it can no longer produce a range claim; dpkg comparisons honour epochs
+     (dpkg_cmp) while CPE ranges compare the upstream part only because the epoch is
+     packaging metadata; resolve_cached_tracker_verdicts() settles claims from the
+     tracker cache without new fetches - this host's cache holds 66 CVEs and none of
+     the unverified findings is in it, so the honest count is what the report prints.
+     membership_line() states the counts in the console, the HTML header and the
+     JSON. Suite: 11 checks, 37 unit tests.
+
+  2g. v2.4.0 (2026-12-12): the speculative layer gets recorded evidence, not inference.
+     detections.json is format 2 (checks + plugins + manual_verification). 47 plugins
+     across 44 products; every observed block was produced by running the observation on
+     this machine when the catalog was generated, and a plugin that cannot decide records
+     the manual verification step instead of guessing. Kinds: version_identity,
+     tracker_status, attack_path, runtime_source, data_fact, version_bound - all read-only
+     local observations. Rules:
+       - `settled` is reserved for a plugin that is the authority for the claim
+         (settles_membership); a fact that cannot decide the fix is `qualifies`, a version
+         identity is match/mismatch, an unordered bound is cannot-decide;
+       - a product may be covered by more than one plugin, and the catch-all product "*"
+         fills gaps;
+       - attack_path plugins are scoped per-CVE: the kernel plugin is scoped to
+         CVE-2026-31431 and answers cannot-decide for the other 4,791 kernel findings;
+       - a plugin cannot decide a finding about another host (plugin_host_is_local +
+         LOCAL_HOST_LABELS), and raw command/cache/kernel-config results are memoized per
+         scan, not per finding;
+       - packaging decoration (epoch, +dfsg/~dfsg, distro suffix) is not a version
+         difference, and equality is decided by version order, so screen 4.09.01 == 4.9.1
+         and ghostscript 10.06.0 == 10.06.0~dfsg;
+       - a program that names itself a different product is not the recorded package's
+         version (sudo is sudo-rs 0.2.13 here; ca-certificates has no program of its own,
+         openssl answers; aspell prints an Ispell banner 3.1.20 before its own 0.60.8.2) -
+         recorded as different-program;
+       - a genuine mismatch names the package that owns the binary: /usr/bin/coreutils is
+         rust-coreutils 0.10.0 vs the coreutils package 9.5, and /usr/bin/python3 is
+         python3.14 from python3.14-minimal 3.14.4 vs the recorded python3 package
+         3.14.3-0ubuntu2 (both measured with dpkg -S on 2026-12-12).
+     New flags: --update-cve-data (writes observed blocks and new unverified entries into
+     the tool's data dir; a run-added entry is always verified:false), --dry-run (writes
+     nothing, says what it would have written), --no-plugins. --version now prints
+     `vscan2026 v2.4.0`, per the family convention.
+     Measured run 2026-12-12 (recorded in detections.json under manual_verification.coverage.
+     measured_run_2026_12_12): 47 plugins, 15,136
+     observations on 5,417 findings - settled by an authority 0, qualifies 98, version
+     identity 427 (34 mismatches, 2 different-program), attack path 0, bounds orderable
+     1,174, cannot-decide 13,435, remote 0, medium-and-above carrying the manual step 8,320.
+     In the same run: membership computed 1,785 / unverified 3,632; confidence confirmed
+     118 / potential 5,299; P0 1, P1 62. Suite: 14 checks, 49 unit tests, all passing.
+     Archived: versions/vscan2026-v2.4.0-20261212.tar.gz.
+
+3. CONVENTIONS / WORKFLOW (follow these for every iteration)
+--------------------------------------------------------------------------------
+  * BEFORE changing vscan2026.sh: archive the current version in versions/
+    as <tool>-v<ver>-<YYYYMMDD>.tar.gz (contents: the script + its data files
+    if small). Bump APP_VER inside the script for each iteration.
+  * After code changes: regenerate tests/vscan_core.py via the sed extraction
+    (§2), run `bash tests/run_tests.sh` (15 groups must pass, 49 unit tests), then run a real
+    local scan and fact-check the top findings/mitigation groups.
+  * Keep README (plain language, honest caveats) + NOTES.md updated per
+    iteration. Keep DeveloperNotes.txt current.
+  * Tests use VSCAN_CACHE_DIR pointing at a synthetic cache; the portability
+    test unsets it and checks the cache lands in vscan2026_data/ next to the
+    script.
+  * The user asked for the "freestanding" answer (2026-12-06) and it was
+    given; keep this framing in docs: the DATA layer (CVE/USN/KEV/tracker
+    verdicts) is freestanding via --update + live per-scan tracker fetches;
+    the LOGIC layer (interpretation code, detections.json) only changes via
+    script updates by a maintainer/AI. New CVEs flow in automatically; new
+    *classes* of misinterpretation need a patch.
+
+4. CFGSCAN2026.SH — CONFIG & BEST-PRACTICES SCANNER (v1.0.0, 2026-12-07)
+--------------------------------------------------------------------------------
+  Purpose: non-CVE security checks. The user's rationale: CVE scanning alone
+  is not enough in an AI-accelerated threat climate. Checks configuration,
+  default credentials, anonymous/misconfigured services, weak TLS, exposure.
+
+  Mode structure:
+    default            = local host, passive + read-only protocol probes.
+    --hosts FILE       = remote mode: file with targets, one per line:
+                         "IP" | "IP:port" | "IP,port[,port...]" ; '#' comments.
+                         Remote mode runs only network-applicable checks and
+                         states which local-only checks were skipped.
+    --ports SPEC       = restrict probing, e.g. "22,80,443,8000-8100".
+
+  CHECK CATEGORIES (each finding has severity, evidence, fix text):
+    1  Accounts & authentication (empty/locked passwords, UID-0 non-root,
+       password aging, sudoers NOPASSWD, no lockout for password auth)
+    2  SSH server config (sshd -T: PermitRootLogin, PasswordAuthentication,
+       PermitEmptyPasswords, MaxAuthTries/LoginGraceTime, authorized_keys and
+       host key perms)
+    3  Privilege/sudo hygiene
+    4  Filesystem permissions (world-writable /etc entries, unusual SUID,
+       unowned files, PATH with '.' or writable dirs, cron perms)
+    5  Kernel/OS hardening (sysctl kptr/dmesg/perf_event/ptrace/suid_dumpable,
+       apparmor/selinux status) — mostly INFO with gaps as LOW/MEDIUM
+    6  Network services & exposure (listening sockets map, plaintext admin
+       protocols on 0.0.0.0, docker/k8s exposure, risky ports)
+    7  Web & TLS configuration (server token disclosure, missing security
+       headers, directory listing, weak TLS protocol/cipher, self-signed/
+       expired/weak-key certs)
+    8  Anonymous/misconfigured services (READ-ONLY probes: redis PING,
+       memcached stats, mongo, elasticsearch, couchdb, docker API on 2375,
+       kubelet/apiserver anonymous, postgres trust auth via startup packet,
+       VNC None-auth, SNMP default community GET, prometheus/node_exporter
+       /metrics, etcd, hadoop-ish ports flagged)
+    9  Unauthenticated web exposures (curated ~30-path GET sweep: /.env,
+       /.git/config, /server-status, /actuator/env, /debug/pprof/, /manager/
+       html, /phpinfo.php, /admin, /wp-login.php, backups/dumps, etc.)
+   10  DEFAULT CREDENTIALS (HARD-GATED module — see below)
+
+  DEFAULT PASSWORD LIST (built into the script):
+    * VENDOR_CREDS: vendor/documented pairs keyed by detected fingerprint
+      (grafana admin/admin, rabbitmq guest/guest, tomcat, mysql/postgres/
+      oracle/mssql/db2, iDRAC root/calvin, HPE iLO, Supermicro ADMIN,
+      ESXi root blank, Synology/QNAP/NetGear/LinkSys/TP-Link/D-Link NAS,
+      Ubiquiti ubnt/ubnt, Cisco cisco/cisco, Juniper/ScreenOS, Fortinet
+      admin blank, MikroTik/OpenWrt/DD-WRT/pfSense/OPNsense, HikVision
+      admin/12345, Dahua, Axis root blank, printers (Canon 7654321, Xerox
+      1111, Brother access), SAP DDIC/06071992, SonarQube/Nexus/Zabbix
+      (Admin/zabbix)/Splunk admin/changeme, GlassFish admin/adminadmin,
+      ActiveMQ, cloud-image temp users (ubuntu/ubuntu, pi/raspberry,
+      ec2-user blank, centos/centos), and more).
+    * GENERIC_CREDS: ~140 curated user/password pairs covering common
+      defaults AND "configuration phase" temp passwords (changeme, temp,
+      temporary, welcome/welcome1, letmein, Admin@123, P@ssw0rd, Passw0rd1,
+      test123, qwe123, 1q2w3e4r, infrastructure (Puppet), etc.).
+    * This is a DETECTION list, NOT a brute-forcer: fixed list, no mutation,
+      no lockout bypass, no parallel attempts.
+
+  CREDENTIAL MODULE GATING (the important design decision):
+    * NEVER runs by default. Requires BOTH:
+        --credential-check          (the opt-in flag), AND
+        typed interactive approval  (prompt prints a full DANGER disclosure:
+        account lockouts, audit log flooding, IDS/EDR alarms, policy/legal
+        issues, service disruption; lists every host:port and channel it
+        would touch; user must type APPROVE).
+      Non-interactive escape hatch: --auto-approve (explicit, still fully
+      disclosed in the report). Piping "n" or anything else = declined →
+      module skipped, INFO finding + report line note it.
+    * Budgets & pacing: --max-attempts (default 8 per service), --max-
+      attempts-total (default 40), --delay (default 1.0s). Stops on first
+      success per channel. 'root' username excluded on REMOTE hosts unless
+      --include-root (lockout risk). Anonymous FTP counts as a documented
+      default and lives in the gated module.
+    * Channels implemented: HTTP Basic (401+WWW-Authenticate), HTTP login
+      forms (HTMLParser heuristic, success = heuristic, honestly labeled
+      "possible"), FTP anonymous + creds, POP3 USER/PASS, IMAP LOGIN,
+      SMTP AUTH LOGIN (banner-gated), MySQL native-password handshake
+      (stdlib hashlib), PostgreSQL startup packet (detects TRUST auth even
+      without creds), SSH via sshpass ONLY if sshpass exists (else honest
+      note). VNC password auth NOT implemented (None-auth detection is;
+      manual note). SMB/NTLM/Digest/Kerberos: not implemented, noted manual.
+    * Vendor-matched services get vendor pairs FIRST, then generic pairs
+      (budget permitting). Non-matched auth channels get the generic list.
+
+  KNOWN LIMITATIONS (documented honestly in README/report):
+    - IDOR cannot be tested generically without app-specific object IDs;
+      the scanner does the "basics" (unauth admin/endpoint sweep, listing,
+      exposed files) and labels IDOR as manual follow-up.
+    - IDOR, NTLM, Kerberos, TDS (mssql), Oracle TNS, full SMB: manual.
+    - Full file-permission sweeps need root; the script degrades gracefully
+      and records "run with sudo for full coverage" as INFO.
+    - OpenSSL TLS details need the openssl binary; python-only fallback is
+      limited (protocol-version tests may be "unknown" if OpenSSL refuses
+      legacy versions at build level).
+
+  Exit codes: 0 = no HIGH/CRITICAL findings, 1 = HIGH/CRITICAL present
+  (includes accepted default credentials), 2 = error. `--json-out` writes a
+  JSON document (meta + findings + cred_summary + agg_summary); `--report FILE`
+  writes an HTML report in the vscan style.
+
+  CFGSCAN v2.0.0 (2026-12-10) — expansion from researched baselines:
+    New local modules (CIS-style, distro-conformant): password policy
+    (pwquality/PAM nullok/faillock/login.defs/umask/cron allow-deny/privileged
+    groups/shell history), core file permissions (CORE_FILES = only the bits
+    that are NOT allowed, world-writable files split system vs user, SUID/SGID
+    sets with an expected SGID list, home dirs, key/secret file perms),
+    mount options (MOUNT_RULES via findmnt + SEPARATE_MOUNTS), kernel modules
+    (CIS module list + modprobe.d + lockdown), boot integrity (kernel config
+    want_on/want_off, mitigations=off, /sys/devices/system/cpu/vulnerabilities,
+    grub password/cryptodisk, Secure Boot, emergency mode), logging & audit
+    (auditd rules/coverage/-e 2, journald, forwarding, log perms, logrotate,
+    FIM/AIDE, fail2ban, time sync), service hygiene (needless services, failed
+    units, legacy packages, daemons running as root), firewall (ufw/nft/
+    iptables/firewalld default-deny + broad ACCEPT), shell environment (PATH
+    writable dirs, TMOUT, root home, systemd daemon UMask, credential dotfiles),
+    patch automation (unattended-upgrades flags + timer; dnf-automatic),
+    account/group integrity (duplicate UID/GID, orphan passwd entries, legacy
+    '+' records), containers (CIS Docker + kubelet + kubectl + PKI perms),
+    hardening rebuilt on SYSCTL_BASELINE + _sysctl_ok.
+
+    New read-only protocol probes (standalone helpers, called from probe_port):
+    _decode_len/_ber_read (BER), udp_probe, dns_probe (recursion + AXFR),
+    ntp_control (mode 6 op3/op4), ldap_probe (anon bind + search), rpc_probe
+    (portmap DUMP), rsync_list, smtp_relay, _smb2_hdr/smb_null (SMB2 null +
+    IPC$ tree), x11_probe, mqtt_anon, mssql_version (prelogin), _ber_len_len.
+    Remote default ports extended for them: 53, 111, 123, 161, 389, 445, 873,
+    1433, 1434, 1883, 2049 (+ UDP handling via UDP_ONLY_PORTS).
+
+    AGGRESSIVE MODE — the rule that defines it:
+      Only checks that are STILL READ-ONLY but have a reasonable potential to
+      affect operations are gated: extra traffic volume, distinctive packet
+      signatures, app exception paths, mail logs, provider blocklists,
+      monitoring/IDS alerts. Nothing state-changing is added. Login attempts
+      stay behind the separate --credential-check gate (ftp-anon and mqtt-anon
+      are logins, so they count against the credential budgets).
+      Flags: --aggressive (all), --aggressive-only <ids>, --list-aggressive.
+      Using --aggressive prints the catalog + impact notes; AGG records which
+      checks actually ran, and the JSON/HTML show that audit trail.
+      Catalog (must match what is implemented — kerberos-enumerate was dropped
+      because a stdlib-only implementation could not be written honestly):
+        dns-axfr, dns-recursion, exposure-deep, http-methods, http-cors,
+        http-error-verbosity, http-host-header, http-proxy-trust,
+        tls-cipher-scan, smb-null, ldap-anon-search, smtp-relay, ftp-anon,
+        ntp-monitor, rpcinfo, nfs-exports, x11-probe, mqtt-anon, rsync-list,
+        mssql-ssrp.
+
+    FALSE-POSITIVE RULES ESTABLISHED (keep these; they are what makes the
+    output trustworthy on a real host):
+      - Vendor-expected group read is NOT a finding (shadow group on
+        shadow/gshadow, sudoers group read). Check only the bits that are not
+        allowed, and state the expected mode in the evidence.
+      - Public certificates are excluded from the secret/key-file check.
+      - lastlog/wtmp/btmp world-readable = Debian default (group utmp) → LOW;
+        real auth logs stay MEDIUM.
+      - World-writable files: system paths = HIGH (escalation path); user
+        cache/lock files = LOW.
+      - Vendor-default sudo group lines (%sudo/%admin ALL) = INFO, not MEDIUM;
+        explicit NOPASSWD stays HIGH.
+      - Transitional/dummy legacy packages = INFO (no actual daemon).
+      - fs.suid_dumpable accepts 0 and 2 (2 is CIS-accepted for core-dump
+        collection); only 1 is the unsafe mode.
+      - Home-directory checks use each user's own home from /etc/passwd, not
+        dotfile subdirectories.
+      - Missing security headers are aggregated per host (one finding, list of
+        ports) instead of one finding per port.
+      - SGID binaries: compare against the expected set (chage/expiry/
+        unix_chkpwd/ssh-agent/crontab/...), not "any SGID is bad". The scan
+        must cover /usr/lib and /usr/libexec too, not only /usr/bin|/usr/sbin,
+        and must name the owning package for each out-of-set binary so the
+        finding is verifiable. A package-provided binary in an unusual path is
+        NOT treated as suspicious (e.g. sudo-rs installs SUID su/sudo under
+        /usr/lib/cargo/bin); only "no package attribution" is worth a suspicion.
+      - Loopback-only services get one severity step down for exposure findings
+        (the bind is shown in the evidence, so the reader can see why), and the
+        finding is still reported rather than dropped.
+      - Aggressive tagging: a finding may carry agg_id only if the gate actually
+        ran for that specific path/request. Calling agg_ok() a second time inside
+        a loop double-records the check; capture the gate result in a variable.
+      - AppArmor: read the aa-status summary lines (the counts), because profile
+        names are printed after them — head -12 cuts off the complain-mode line.
+      - Container posture states running vs stopped, so a stopped container's
+        config gaps are not read as a live exposure.
+
+    TEST-SUITE HYGIENE (learned the hard way): store background test-server PIDs
+    and kill those PIDs in the trap ('kill %s' is not a valid job reference), and
+    do not pipe the suite through tail — a leftover serve_forever() server inherits
+    the pipe's stdout and tail never sees EOF, so the run looks hung although the
+    suite finished. Test servers bind dynamically chosen free ports.
+
+4b. PROTOCOL-PROBE CORRECTIONS (found 2026-12-10 by testing against a
+    standards-shaped responder, not against what the scanner expected)
+   Method: a throwaway loopback responder created for the test answers each
+   protocol the way a *correct* permissive server would. If a probe only works
+   against a responder written to match the probe's own assumptions, the probe
+   is not trustworthy. Every probe below was wrong until the responder answered
+   by spec:
+     - DNS flags: RD is 0x0100, RA is 0x0080 (not 0x8000, which is QR). The
+       recursion finding must key on RA in the RESPONSE; keying on the requested
+       RD bit reports "recursion allowed" for any client that asked for it.
+     - AXFR: one SOA query is not a transfer. Count records across the whole
+       response stream (>=2 records or >1 message); the first reply alone is a
+       normal answer.
+     - ONC RPC: call header is xid, rpcvers(2), program, version, procedure, why
+       (24 bytes); the reply is xid, rpcvers, accepted-status (status at bytes
+       8:12, or 12:16 when a TCP fragment mark precedes xid). The old code read
+       status at 20:24 and reported nothing. Portmap proc 3 is GETPORT; DUMP is
+       proc 4. Verify the reply's xid matches the request.
+     - NTP mode 6: the variable count is byte 6, not byte 1 (byte 1 is flags,
+       where the "more" bit means a multi-chunk reply). Both signals now count.
+     - SMB2: NegReq needs DialectCount/SecurityMode/Capabilities/ClientGUID;
+       SesReq needs SecBufOffset = 64 + header + 12; TconReq needs PathOffset = 64.
+       Malformed bodies made every null-session test fail on a real server.
+     - MQTT: CONNACK is packet type 2 (first byte 0x20), not 0xA0.
+     - BER: lengths must use the short form when < 128; always emitting the
+       long-form marker produces invalid DER (LDAP queries were rejected).
+     - LDAP: LDAPResult is {resultCode, matchedDN, errorMessage}; take the LAST
+       OCTET STRING, not the first (matchedDN is usually empty).
+     - Banner classification: "220 " is shared by FTP and SMTP — SMTP must be
+       detected before FTP, otherwise an SMTP channel is treated as FTP and the
+       credential list for FTP is tried against it.
+     - Ports: some services answer on both protocols (53, 111) so remote mode
+       probes both; X11 (6000) was missing from the default remote port list.
+     - Loopback is not exposure: a service bound to 127.0.0.1 is not reachable
+       from the network, so exposure-based severities are downgraded for it.
+     NETMAP additions (same method, a throwaway loopback responder,
+     2026-12-10):
+       - ARP field offsets: opcode 6:8, sender hw 8:14, sender proto 14:18, target
+         hw 18:24, target proto 24:28. In a REPLY the answering device is `sha`;
+         `tha` is us. Reading `tha` attributed every ARP reply to the scanner.
+       - A captured frame cannot be assumed to start with 14 bytes of link-layer
+         header: a loopback capture starts at the IP header. `_frame()` returns
+         (src_mac, ethertype, body) and handles both shapes, so every parse path
+         uses it instead of slicing pkt[14:].
+       - ARP sweep must be a bounded send burst plus a short collect window;
+         waiting for a reply per host made a /24 take minutes.
+       - Proxy ARP: a reply carrying the default gateway MAC is not a device at
+         that address. It is labelled as answered-by-gateway and reported as
+         attribution, never as a device finding.
+       - Kernel ARP entries with no hardware address (FAILED/INCOMPLETE) mean the
+         kernel asked and got no answer. Counting them produced 37 phantom hosts in
+         one run; they are excluded now and the count is stated as a limitation.
+       - DNS: AXFR has to be requested with QTYPE 255. Answering a SOA query over
+         TCP is not a transfer, and a refused QTYPE 255 must not be reported as one;
+         axfr_rcode and axfr_transferred are recorded so the finding fires only when
+         records were actually read.
+       - An AXFR has to be a STREAM. The live run reported "zone transfer is
+         possible, 13 records" on two resolvers that only answered the QTYPE 255
+         query in one message (the root zone answers with the SOA plus 13 NS records
+         in a single message). dig on the same resolvers says "Transfer failed". So
+         axfr_transferred now requires >= 2 messages with the first message being the
+         SOA alone, and a single-message answer is recorded as an answer, not a
+         transfer. Counting records alone was the false positive.
+       - A banner that is telnet option negotiation (IAC DO/SB, 0xff 0xfd / 0xff 0xfb)
+         is now matched by content, so the label says it came from the banner instead
+         of from the port number.
+       - NTP: byte0 is (version << 3) | mode, so mode is the low 3 bits, not 5.
+       - Modbus TCP: function 3 and 4 only. IEC104 STARTDT is never attempted
+         because it changes device state, which breaks the read-only posture.
+       - LDAP: the probe binds and performs one baseObject search, so the catalogue
+         wording says exactly that.
+       - TLS: DER parsing must be positional (der_cert, _ber_read, _der_collect,
+         _der_time). String-based parsing reported the wrong issuer and subject, so
+         "self-signed" and "expired" were wrong.
+       - Multicast listeners: when a well-known port is held by another process
+         (5353 by avahi, 68 by the DHCP client), read the datagram on the raw
+         capture path; if no capture path exists, state the limitation instead of
+         reporting that nothing was announced.
+       - Inert flags: --arp and --tls were accepted by the parser and never read, so
+         the README described behavior the tool did not have. Every documented flag
+         must map to code. --arp now requests frames (approval alone does not send),
+         --tls requests the handshake (otherwise the port is recorded as open only),
+         and --dry-run prints what the run will put on the wire.
+       - A DNS resource record's fixed part is 10 bytes (type 2, class 2, TTL 4,
+         RDLength 2), not 6. The mDNS reader sliced 6 bytes for a 10-byte unpack and
+         raised "unpack requires a buffer of 10 bytes" on a real packet, killing the
+         listener after a few records.
+       - On the raw UDP path, match the DESTINATION port, not the source port: a reply
+         sent to 5353 by a client has an ephemeral source port.
+       - The UDP destination port IS at 2:4 (source 0:2, destination 2:4); 4:6 is the
+         length field. One pass "fixed" this the wrong way and the raw capture path
+         recorded nothing, while the suite still passed because its check only tested
+         the field layout, not the code path. A layout check is not a path check: the
+         end-to-end capture test (synthetic packet on loopback, listener running) is
+         what shows the fallback actually works. Re-verified after the correction:
+         mDNS name decoded, SSDP NT/USN, BOOTP options, 24 checks + 9 layout conditions.
+       - A report line must name the network, not the interface address. "<this host>/24"
+         reads as if one address were a subnet.
+       - The rate limit paces when a probe STARTS, so wall time is not probes/rate: a
+         probe can take the full --timeout, and a passive window can take its whole
+         sniff time. --max-time is the cap that actually stops a run, and a passive
+         window is bounded by the time left, not by the value it was asked for. The
+         report records elapsed time (traffic.runtime_seconds) and why it stopped.
+       - A runtime deprecation is recorded in the report instead of printed over it,
+         once per message, together with the fact that the check still ran. Silencing a
+         warning quietly would make a quiet report look like a skipped check.
+       - Rebuilding the script while a run is in flight corrupts that run: bash reads the
+         file as it executes, so an edit after the heredoc can split a line and the
+         running copy dies with a syntax error (observed as exit 2 with "syntax error
+         near unexpected token"). Rule: no rebuild while a run is in flight, and numbers
+         from a run disturbed this way are not quoted.
+       - Do not quote numbers from a run whose exit code came from an outside timeout
+       - When a path check fails, check whether the check itself is wrong before
+         changing the code. The ARP-frame path check failed because its assertion used
+         endswith() on a note that ends with a parenthesis; the same check found a real
+         gap in the code at the same time (a captured frame with no sender hardware
+         address was being counted as a device). Both are recorded: fix the assertion,
+         fix the code.
+         rather than from the tool itself; those numbers were re-taken.
+       - A frame the tool transmitted itself, read back on the raw socket, is not
+         evidence of a device. Both the sweep path and the capture path now exclude the
+         scanner's own MAC and count those frames as self frames.
+       - Announcements from addresses outside the scan subnet are reported as frames
+         seen from this machine, not as devices on this segment (one run recorded
+         an address on a different segment from an mDNS frame; that address is
+         not reproduced here).
+       - Guards: a port spec that parses but yields no valid port (e.g. 99999) exits
+         2 instead of silently switching to the preset, and an unknown gated id exits
+         2 before any scanning. Both used to run a real scan before refusing.
+       - Counts that name a device must be counts of evidence. The live run reported
+         "41 hosts" while only 4 addresses had any evidence behind them: the probe
+         loop created a host entry for every address it touched. Now meta.hosts reports
+         probed / recorded / with_services separately, and an address that never
+         answered is not an entry.
+       - p_generic recorded a port as open when the connect never established
+         (timed out or refused), which turned 24 failed connects into 24 open services.
+         A port is recorded only when the connection was really established; the
+         limitation now states that a filtered port cannot be told from a closed one.
+       - Connections must be counted where the connection is made (tcp_connect), not
+         by the caller loop: the caller counted 318 "connections" for 433 attempts,
+         including failures. Now attempts, failures and established connections are
+         three separate numbers.
+       - The ARP sweep's own replies must be recorded in the discovery section. The
+         live run showed discovery.arp = 0 while three hosts were sourced from the
+         sweep, because only the capture path filled that list. Each record carries
+         `via` so a sweep answer and a passively captured frame are not conflated.
+       - run_passive must extend the discovery lists, not replace them, or records
+         recorded earlier by the sweep disappear from the report.
+       - --exclude was accepted by the parser and never read. Every documented flag
+         must map to code; the suite now checks that. --exclude also refuses when it
+         names the interface given by --iface, instead of silently picking another one.
+       - Severity is not the same thing as reachability: a finding on 127.0.0.1 is
+         reported one level lower with "reachable only from this machine" stated, so a
+         loopback responder run no longer reads as network exposure.
+       - Bash reads a script lazily, so rebuilding netmap2026.sh while a background
+         run is executing it makes that run read the new bytes mid-file and report a
+         syntax error partway through, even though the new file is valid. Rebuild
+         only when no run is in flight.
+       - Bash reads a script lazily, so rebuilding netmap2026.sh while a background
+         run is executing it makes that run read the new bytes mid-file and report a
+         syntax error partway through, even though the new file is valid. Rebuild
+         only when no run is in flight.
+   Rules to keep: protocol logic is validated against a responder that follows
+   the spec; findings that only prove "this client's view" (DNS recursion,
+   path exposure) say so; nothing that a real administrator would call
+   intrusive runs behind the --aggressive gate, and the audit trail (JSON/HTML)
+   must show exactly which ids executed.
+
+5. NETMAP2026.SH - NETWORK DISCOVERY / MAPPER (v1.1.0, written 2026-12-10)
+--------------------------------------------------------------------------------
+  Same shape as the family: bash wrapper + embedded python (heredoc delimiter
+  NETMAP_PY_BUNDLE_2026), bash + python3 stdlib only, curses TUI with a CLI
+  fallback when there is no terminal (the machine is headless, so the TUI is not
+  restructured around it).
+
+  Posture: observation only. Three tiers, and the report names the tier:
+    (a) local/passive reads - neighbour table, captured frames (LLDP/CDP/STP/ARP),
+        multicast listeners (mDNS/SSDP), IPv6 router advertisement, the DHCP
+        exchange. Not gated.
+    (b) single-connection identification - banner read, one HTTP GET, one DNS
+        query, TLS handshake when --tls is given. Not gated.
+    (c) 30 gated ids (multi-query, broadcast, negotiation, or something that reads
+        as an attack/amplification signature), printed by --list-aggressive,
+        executed only with --aggressive + typed APPROVE (or --auto-approve),
+        scoped by --aggressive-only, recorded as ran/skipped in the report.
+
+  Tier rules that must not drift:
+    * Sending is a separate request from approval: --arp sends ARP frames
+      (approval alone does not), --lldp reads frames passively while lldp-send is
+      the gate that transmits, --tls performs the handshake.
+    * Read-only stays read-only: Modbus read function codes only, IEC104 STARTDT
+      is never attempted, LDAP does one search, no SET, no login.
+    * Version observations are INFO inventory, never a vulnerability claim.
+    * An accepted TCP connection is itself an observation: the port is recorded as open
+      even when the protocol query gets no answer, and the evidence says which of the two
+      happened. A failed or timed-out connect is never reported as open. UDP is excluded:
+      an unanswered datagram cannot be told apart from a filtered port.
+    * A service name requires an answer. The conventional name for a port number is stored
+      as a hint (extra.port_label), never as the service name; nmap names the same port from
+      its service table, so naming differences are recorded as method differences, not as
+      errors. nmap is used as the authority for port state only.
+    * Classification is labelled inference; a locally administered MAC block is
+      reported as unattributable.
+    * Raw-socket capability is reported honestly when unavailable, never guessed.
+    * Loopback is not network exposure (same rule as cfgscan).
+
+  Outputs (family-paired): netmap-report.json, netmap-report.html,
+  netmap-services.csv, netmap-hosts.txt (the exact format `cfgscan2026.sh --hosts`
+  reads), netmap-pressure.json (per-host observations plus the cfgscan ids it
+  suggests, all checked against cfgscan's own catalogue). Exit codes: 0 = no
+  HIGH/CRITICAL, 1 = present, 2 = error or a guard refused the run (out-of-scope
+  target, bad input).
+
+  Validation as of 2026-12-10, extended 2026-12-11/12 by cross-checking against nmap:
+    - tests/run_tests_net.sh: 31 checks, 0 failed, 0 skipped (2026-12-12).
+    - nmap 7.98 is installed and used as the independent authority for port state, not for
+      service naming (nmap names a port from its service table; netmap names a service only
+      when the service answered a query it was allowed to send). Measured, 2026-12-12, same
+      loopback ports: nmap -Pn --reason said open/open/closed(conn-refused) and netmap
+      recorded the two open ports and not the closed one - port state agrees exactly. On the
+      RESP port netmap wrote "connection established, gated check not run" with
+      extra.gate_not_run = redis-ping when the gate was refused; with the gate approved the
+      same port was named Redis because PING was answered. nmap can only call that port open
+      or tcpwrapped because it sends nothing. The suite asserts port-state agreement, that a
+      refused gate still records the connection, and that a closed port is never recorded.
+    - Real subnet comparison (the local /24 - see README-netmap2026.md for the numbers):
+      device counts differ for a stated reason. nmap -sn counted 15 hosts up on 2026-12-11
+      against 18 netmap entries, of which 4 came from STALE/DELAY/PROBE cache entries and are
+      reported as cached-only. On 2026-12-12 nmap -sn counted 16 up against 18 netmap entries
+      (3 confirmed by a live kernel answer, 14 from cache entries with no answer at read time,
+      1 recorded from a service answer), and after the fixes the paired re-run measured
+      nmap 2,560 port states with 14 open against netmap 15 entries (14 neighbours + this
+      machine's own address) and 15 claims: 14 confirmed by nmap, 1 disagreed, 0 missing from
+      netmap. The disagreement is segment host B at 49152 - netmap recorded the established
+      connection, nmap recorded filtered/no-response, and a direct connection check after the
+      run established it three times in a row, so both are true for their own moment.
+      Two addresses netmap recorded (segment hosts A and B) were not up in nmap -sn because nmap prunes hosts
+      with no open ports; an independent -Pn re-scan and a direct socket connection both
+      showed 49152 open, so netmap was right. Seven to nine ports nmap found open on the resolver and
+      this host were gated probes netmap had connected to but not been approved to query -
+      that is the gap open_only() closed. A second gap was found by the same comparison: a
+      probe that connects and gets no answer returned nothing, so four open ports on the resolver
+      (21, 22, 25, 80) were missing from the report; map_services now records the accepted
+      connection as the observation and counts it in traffic as
+      open_ports_recorded_without_answer. DNS is excluded from the connection rule because its
+      gate is a UDP query and an unanswered UDP port cannot be called open.
+    - Code corrections found by this cross-check: p_printer no longer claims a service on a
+      failed connect (it was the only probe of the 103 that made a claim on a closed loopback
+      port); tally_arp_records() returns the address-less frames separately and get_neigh skips
+      a sender protocol address of 0.0.0.0, so a frame that names a device by hardware address
+      only does not become a host entry; cache_entry_confirmed() separates an entry the kernel
+      can answer for from a cached entry, the meta counts carry confirmed_by_answer and
+    - Two more suite checks record what the comparison exposed. A listener that accepts and
+      answers nothing must be recorded as open with the handshake as the evidence, counted as
+      open_ports_recorded_without_answer, and named "open port, service not named" - no service
+      name may come from a handshake; nmap must agree on the state. The own address is not a
+      neighbour: an entry for it exists only when something answered on it, it is labelled own,
+      and the meta counts show neighbours and own_address_entries separately. The gate-refusal
+      check now picks any gated probe whose port is free and asserts that probe's own gate id,
+      so a well-known port held by another process cannot make it fail for the wrong reason.
+      The human report shows how each address was established (own / neighbour / answered a
+      probe) in the HTML host table and as the how_established column in the CSV, because the
+      distinction is not visible otherwise.
+      cached_only. The own-address rule was made consistent: the report had said the own
+      address is not counted as a device while an entry for it appeared from a service
+      answer, so entries created for the interface's own address are now labelled own, the
+      kernel ARP loop skips it, and the meta counts show neighbours and own_address_entries
+      separately. The conventional name for a port number is stored as extra.port_label as a
+      hint, never as the service name.
+    - Loopback run against the spec-shaped responder: 28 findings on 1 host, all
+      30 gated ids executed, every service with an agg_id has a gates entry; the
+      loopback rule keeps those findings at MEDIUM/LOW/INFO.
+    - Live ARP sweep under root on the local interface: 14 hosts answered with distinct real
+      MACs, the resolver answered with the gateway MAC (proxy ARP), 254 requests.
+    - Live scan on the local /24 with the current code (2026-12-10, root, 40 hosts
+      and 40 ports per host, rate 10/s, timeout 2 s, time budget 420 s): 41 probed,
+      41 with evidence, 3 with a service observed; 174 connect attempts, 165 failed,
+      9 established; 11 findings (4 MEDIUM, 2 LOW, 5 INFO, no HIGH) so exit 0; 14 of
+      30 gates executed; the run stopped on the time budget at 421 s and the report
+      says so. Numbers from the earlier runs are not quoted: they counted kernel
+      entries with no hardware address (62 hosts, 37 unresolved), reported failed
+      connects as open services, and reported two zone-transfer findings that `dig
+      axfr` says are "Transfer failed".
+    - Independent confirmation of three findings, not from the scanner: `dig axfr` to
+      the resolver and the gateway both say Transfer failed; `curl -X TRACE` to segment host C
+      returns 200; `dig` shows ra set on both resolvers; reverse DNS on the gateway answers a
+      private local name for itself, matching the certificate name seen there. Device names are
+      not reproduced here.
+    - Archived: versions/netmap2026-v1.0.0-20261210.tar.gz (script + README + suite).
+
+  Still open for netmap:
+    - tls-cipher-scan is validated only against the local self-signed responder.
+    - mDNS 5353 and DHCP 68 are held by other processes on this host, so the
+      raw-capture fallback is the path that actually runs here; it is verified with
+      a synthetic packet, not with real announcements.
+    - Port 22 is held by the real sshd, so the responder's SSH handler cannot bind.
+
+  Script #4 (orchestration) - written 2026-12-11, see section 6: run netmap,
+  hand the hosts file to cfgscan, hand the software candidates to vscan, produce
+  one combined report. cfgscan questions still open: credential-check gate
+  granularity, attempt budgets (8/40/1s), the sshpass dependency, app-aware IDOR
+  mode, and whether MEDIUM should trigger exit 1 in CI.
+
+6. ORCHESTRATE2026.SH - ONE-STOP ASSESSMENT RUNNER / TUI (v1.2.3, written 2026-12-11)
+--------------------------------------------------------------------------------
+   Same shape as the family: bash wrapper + embedded python (heredoc delimiter
+   ORCH_PY_BUNDLE_2026), bash + python3 stdlib only, curses TUI with a plain
+   progress fallback when stdout is not a terminal (the machine is headless).
+
+   It sends nothing itself. It starts the three sibling scripts as
+   subprocesses, reads what each prints line by line as it arrives, and reads
+   the JSON each one writes. Siblings are called as `bash <script> <flags>` so
+   each keeps its own guards, budgets, catalogs and output files.
+
+   Stages: netmap, cfgscan, vscan, report. cfgscan gets netmap's own hosts
+   file; vscan runs once per target (this host first as "local", then each
+   host that answered a probe, else the --hosts-file entries). A skipped stage
+   whose output already exists in --output-dir is read as input, so --stages
+   report re-reports a prior run.
+
+   Gate: the login actions belong to this tool - auth-scan (hand a credential
+   cfgscan2026.sh already verified to vscan2026.sh) and ssh_scan (forward the
+   SSH credential flags given to this tool, the same state-touching action
+   with a credential the user supplied). These are the only steps in the
+   family that change state on a device: a login creates a session and writes
+   an authentication log entry, and a wrong password can trip lockout
+   counters. They are behind typed APPROVE or --auto-approve. Approval is
+   collected once here and forwarded to the running tools as --auto-approve so
+   the question is not asked three times, and approving does not widen scope:
+   --aggressive is forwarded only when the user asked for it. A flag whose
+   execution needs the tool's own typed approval (--credential-check) counts
+   as requesting the gate, and when approval cannot be collected the run says
+   so instead of approving silently. Only type == "ssh" channels can be handed
+   over, because vscan2026.sh authenticates over SSH. The login dependency
+   (ssh for any connection, sshpass for a password) is checked before anything
+   is handed over, so an approved gate that cannot be executed here is not
+   recorded as executed, and the login outcome is left to the tool that
+   performs the login. Declining is not an error: the credential is reported
+   as unusable or unused and the run continues. A credential on a command line
+   is visible in the process list, which the report states.
+
+   Flag-ownership guard (no inert flags): a flag belonging to a stage that is
+   not running is refused with exit 2; --hosts-file is refused if neither
+   cfgscan nor vscan runs; every documented flag maps to code.
+
+   Stop semantics, as fixed on 2026-12-11: each sibling is a bash wrapper that
+   starts a python process, so the signal has to go to the process group, not
+   just the wrapper. Children start with start_new_session=True and the group
+   is signalled; the reader thread is watched for 5 s, and if the tool is
+   still writing the group is killed and that is what the report says. Each
+   tool writes its report at the end of a run, so a stopped run normally
+   contributes nothing, and the report names it as "no findings from that run"
+   instead of claiming partial findings. The first live run showed the old
+   behaviour: the signal reached only bash, the tool ran to its own budget,
+   and the report claimed its findings were partial.
+
+   Report views: What ran, Combined findings, Four-step breakdown (initial
+   access / privilege escalation / persistence / payload operation, with the
+   basis for each row), MITRE ATT&CK mapping, Findings, Remediation, Hosts,
+   Gate audit, Limitations, Run log. Rules: counts are each tool's own counts
+   field (vscan's P0-P3 buckets are shown as written, not re-scored); a
+   finding is placed in a step only when its own text or its tool's category
+   names that step, otherwise it is listed as unassigned; an empty step is
+   stated as no evidence observed; the MITRE table is an offline snapshot
+   checked against the live matrix on 2026-12-11 (Defense Impairment TA0112,
+   T1562 -> T1685 renumbering) and the report calls the mapping an
+   interpretation, naming the categories it does not map (patching, policy,
+   hardening, meta, eol_lifecycle). The hosts view is built from every tool
+   that recorded a host and names which tool saw it, so a run that skipped
+   netmap still shows its hosts; a target that is this machine is stated as
+   the same system counted a second time. The gate audit separates what this
+   run did (forwarded a credential or the flags) from the login outcome, which
+   is the tool's own record, and lists the login tools available.
+
+   The run log is appended to, not replaced, because a prior run's lines are
+   evidence; -q only stops echoing, and ANSI colour codes are stripped because
+   the tools' output is read as text here. TUI: curses in the main thread,
+   pipeline in a worker thread, q stops the run (the stage that did not run
+   and the targets that were not scanned are recorded, and the report is still
+   written), the approval prompt happens before curses starts, and --tui
+   without a terminal is refused rather than pretended.
+
+   Exit codes: 0 = no HIGH/CRITICAL in the combined report, 1 = present, 2 =
+   error, refused input, or a tool's own refusal.
+
+   Validation as of 2026-12-11:
+      - tests/run_tests_orch.sh: 56 checks, all passing, against three stubs
+        that mimic each tool's published interface plus a stub that ignores
+        the stop signal. The checks added from end-to-end testing: the login
+        dependency is checked before a credential is handed over, so an
+        approved gate that cannot be executed is not claimed as executed; the
+        SSH credential flags are gated (not forwarded without approval,
+        forwarded for key auth when approved, not forwarded for a password
+        when sshpass is missing); a flag that needs the tool's own typed
+        approval (--credential-check) counts as requesting the gate, and the
+        approval is forwarded without widening scope; the hosts view lists
+        hosts recorded by any tool and names which tool saw them; a loopback
+        target is stated as the same machine counted a second time. The login-
+        capability checks use a fixed PATH of symlinks (bash, python3, ssh,
+        mktemp, cat, dirname, rm) so they do not depend on what is installed
+        on this host.
+      - Live run 2026-12-11 (quick, --max-targets 1, netmap budget 12 hosts /
+        12 ports / 40 s): netmap 40.6 s, cfgscan 27.5 s on 3 hosts, vscan 60.3
+        s on 1 target; 4156 findings (294 critical, 1362 high, 1191 medium, 81
+        low, 1228 info); four-step 33 / 86 / 1 / 43 with 3993 unassigned; 205
+        MITRE rows; 3 host rows; exit 1. Tool versions read from each tool's
+        own document: netmap 1.0.0, cfgscan 2.0.0, vscan 2.2.0.
+      - Full-pipeline live run 2026-12-11 (quick, --max-targets 2,
+        --credential-check --auto-approve, netmap budget 15 hosts / 12 ports /
+        60 s): netmap 60.9 s, cfgscan 27.6 s on 3 hosts, vscan 56.6 s over 2
+        targets (local plus the resolver); 4156 findings (294 critical, 1362
+        high, 1191 medium, 81 low, 1228 info); four-step 33 / 86 / 1 / 43 with
+        3993 unassigned; 205 MITRE rows; 52 remediation groups; 4 host rows (3
+        from netmap plus local from vscan); exit 1, 145.3 s for the run. The
+        credential module ran with approval and found no auth surface, so
+        nothing was handed over and the report said so.
+      - Credential-handoff live run against a test fixture (a loopback HTTP
+        service created for the test, not a device): the real cfgscan2026.sh
+        verified admin/admin there (1 attempt, 1 success, the service's 200
+        response being the evidence), and the report recorded the handoff as
+        not usable because the channel type is basic while vscan authenticates
+        over SSH only; nothing was recorded as executed, and the loopback
+        target was stated as the same machine counted a second time. Approval
+        was forwarded without widening scope.
+      - Login path exercised on 2026-12-11 with sshpass installed: one attempt
+        against loopback through --ssh-user/--ssh-pass, which failed
+        (Permission denied). The report copied the tool's own login record
+        instead of claiming a login, the password reached the tool through the
+        environment, and the local target was recorded as no login because the
+        local inventory was used there. A successful login is still unverified:
+        it needs a credential that works. The attempt left one host key in
+        ~/.ssh/known_hosts - the side effect the catalog states.
+      - Live stop-path check: netmap stopped at 6 s of a 6 s budget, wrote
+        nothing, the report named that run as contributing no findings, and no
+        tool was left running.
+      - Not verified end to end: nmap is absent, so netmap's cross-checks are
+        not compared against a full scanner. Live runs used capped budgets, so
+        the "every host that answered" path was exercised at 3-4 hosts, not a
+        full /24. A successful login has not been observed: one attempt was
+        made against loopback and it failed, because there is no working
+        credential here (~/.ssh/authorized_keys is empty).
+
+      - Assumptions the user confirmed on 2026-12-11: install sshpass then test
+        a login; the password reaches vscan2026.sh through the environment
+        (VSCAN_SSH_PASS) instead of the command line with the same approval;
+        approval collected once here and forwarded; the run log is one file per
+        run instead of appending across runs; a loopback target is labelled as
+        the same machine counted twice rather than skipped as a duplicate; the
+        MITRE snapshot is refreshed monthly and a run reports its age and says
+        when it is past that interval; MEDIUM does not trigger exit 1 in CI.
+        The known_hosts entry the login test created was removed at the user's
+        request, so the login side effect is documented but the host is back to
+        its prior state.
+
+      - Assumptions the user has not confirmed yet (see README-
+        orchestrate2026.md): script name and output names, the login actions
+        as this tool's gated ids, SSH-only credential handoff, per-target
+        cap/timeout defaults (20 / 600), the four-step mapping as
+        interpretation with unassigned findings stated, the MITRE table as a
+        dated offline snapshot, refusing inert flags, the credential route
+        falling back to the command line when the tool being called cannot read
+        the environment variable, the login side effect of writing the target's
+        host key to ~/.ssh/known_hosts, and the run log as one file per run;
+        also tool-gate flags counting as requesting the gate, the login
+        dependency being checked before a credential is handed over, hosts rows
+        coming from every tool, and a loopback target stated as the same machine
+        counted a second time.
+        cfgscan questions from 2026-12-07 are still open: credential-check
+        gate granularity, attempt budgets (8/40/1s), the sshpass dependency,
+        app-aware IDOR mode, and whether MEDIUM should trigger exit 1 in CI.
+
+      - Changes from end-to-end testing (2026-12-11), which made 1.1.0: the
+        gate gained ssh_scan, so the SSH credential flags are forwarded only
+        with approval and only when the tool can authenticate here; the login
+        dependency (ssh, sshpass) is checked before a credential is handed
+        over, so an approved gate that cannot be executed is not recorded as
+        executed; the gate audit separates what this run did from the login
+        outcome, which is the tool's own record; tool-gate flags such as
+        --credential-check count as requesting the gate; approval is forwarded
+        without widening scope; the hosts view is built from every tool that
+        recorded a host; and a loopback target is stated as the same machine
+        counted a second time. The suite's fixed PATH of symlinks and the
+        login-dependency checks were added in the same pass.
+
+      - Changes in 1.2.0 (2026-12-11), from the same testing: the credential
+        route is chosen by what the tool being called can actually read
+        (VSCAN_SSH_PASS when it reads it, otherwise the command line, with the
+        reason stated), the route used is recorded in the JSON and in the gate
+        audit, and the suite checks what the tool itself saw; the run log is one
+        file per run so one run's evidence is not mixed with another's, and a
+        rebuild run records the prior outputs it read.
+      - Changes in 1.2.1 (2026-12-11), after the assumptions were walked
+        through: the MITRE section states the snapshot age and the 31-day refresh
+        interval, and a table past the interval is reported as possibly stale
+        (the table is never fetched, so age is the only honest claim a run can
+        make); a table inside the interval is not called stale.
+      - Suite: 72 checks, all passing (2026-12-12).
+      - Changes in 1.2.3 (2026-12-12), after vscan's plugin layer was measured:
+        vscan's plugin honesty line is added to the limitations keys, so the plugin
+        statement is copied verbatim beside the membership and cache lines; each
+        finding keeps the observation its plugin recorded (plugin id + verdict, in the
+        plugin's own words) as an `observation` field, shown as an HTML column and a
+        CSV column. The runner does not convert an observation into a verdict:
+        cannot-decide is copied as cannot-decide, and a tool that records no
+        observation shows an em dash. Verified with the suite's stub finding that
+        carries a plugin verdict, and re-run end-to-end: 72 checks, 0 failed.
+        Archived: versions/orchestrate2026-v1.2.3-20261212.tar.gz (current).
+      - Changes in 1.2.2 (2026-12-11), after the patch findings were verified
+        by hand: what a tool could not decide is not decided here. Each tool's
+        own honesty lines (vscan2026's membership line and cache line) are
+        carried into the limitations section verbatim, each finding keeps
+        vscan's membership field, and that field is shown in the HTML findings
+        table and as a CSV column, so a claim whose advisory bounds are git
+        commit ids cannot read as a proven upgrade path. The version string in
+        the TUI check is read from the tool instead of hard-coded.
+      - Archived: versions/orchestrate2026-v1.0.0-20261211.tar.gz (the first
+        build), v1.1.0 (script + README + suite), and
+        versions/orchestrate2026-v1.2.0-20261211.tar.gz and
+        versions/orchestrate2026-v1.2.1-20261211.tar.gz (current).
+        vscan2026-v2.2.1-20261211.tar.gz holds the vscan credential route.
+
+7. USER COMMUNICATION STYLE / PREFERENCES (learned across sessions)
+--------------------------------------------------------------------------------
+  * User likes honest, measured numbers and fact-checking before claims;
+    "spot checks look way better - great!" after v2.2.0.
+  * User asks sharp verification questions (caught the OS-CPE gap via
+    CVE-2026-31431). Always re-verify against authoritative data before
+    answering; the tracker/USN/NVD are the source of truth.
+  * User is fine with assumptions if they're listed: "If you have any serious
+    questions... put it in a list and continue the plan, then give me the
+    list of questions to clarify."
+  * Plain wording in READMEs; technical depth in NOTES.md/DeveloperNotes.txt.
+
+8. ENVIRONMENT FACTS (dev host, for reproducing results)
+--------------------------------------------------------------------------------
+  Ubuntu 26.04.1 LTS (codename resolute), kernel 7.0.0-44-generic
+  (dpkg 7.0.0-44.44, Nov 2026 build), apt fully patched (0 upgradable).
+  nodejs 24.15.0 = upstream install (NOT dpkg). pillow 12.1.1 = pip-only.
+  firefox = snap transitional dpkg shim. Scan output files are not committed to the
+  repository; the measured run counts are recorded in detections.json.
+  Date note: harness dates moved 2026-12-05 → 2026-12-07 during sessions.

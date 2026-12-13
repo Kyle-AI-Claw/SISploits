@@ -1,0 +1,19 @@
+# Scan output from a run is not part of the repository.
+assess_out/
+netmap_out/
+cfgscan_out/
+*_out/
+*.html
+*.csv
+*.log
+
+# vscan cache data is built by the tool itself. cve_cache.json is ~230 MB,
+# over GitHub's 100 MB per-file limit, so the cache folder is not committed.
+vscan2026_data/
+
+# Historical snapshots (see the file map in DeveloperNotes.txt).
+versions/
+
+# Python
+__pycache__/
+*.pyc

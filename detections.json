@@ -1,0 +1,1740 @@
+{
+  "format": 2,
+  "note": "Centralized read-only detection data. 'checks' are the curated per-CVE checks that version alone cannot decide. 'plugins' are the read-only observations that qualify or settle a speculative finding, each with the manual verification step recorded for medium-and-above findings. 'manual_verification' holds the measured results from checking findings against the authoritative sources. Every 'observed' value here was produced by running the observation on this machine on the recorded date; a plugin that cannot decide says so instead of guessing. The script may add new entries with --update-cve-data, and such entries are written as unverified.",
+  "checks": {
+    "CVE-2026-31431": {
+      "product": "linux_kernel",
+      "note": "Crypto AF_ALG user-space interface (algif_aead): only exploitable when the algif_aead module is loaded or built into the running kernel. A vulnerable version with the module unavailable cannot be reached from user space.",
+      "checks": [
+        {
+          "type": "kernel_module",
+          "module": "algif_aead",
+          "config": "CONFIG_CRYPTO_USER_ALGIF_AEAD"
+        }
+      ]
+    }
+  },
+  "plugins": [
+    {
+      "id": "acl-version_identity",
+      "product": "acl",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "setfacl",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 2,
+        "medium_and_above": 2,
+        "severities": {
+          "high": 1,
+          "medium": 1
+        },
+        "command_exit": 0,
+        "reported_by_program": "setfacl 2.3.2",
+        "version_read": "2.3.2",
+        "dpkg_version": "2.3.2-2",
+        "recorded_in_inventory": [
+          "2.3.2-2"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "acl",
+      "owning_package": "acl"
+    },
+    {
+      "id": "apport-tracker_status",
+      "product": "apport",
+      "kind": "tracker_status",
+      "observation": {
+        "cache": "vscan2026_data/tracker_status.json",
+        "release": "resolute"
+      },
+      "proves": "the authoritative fix status for the CVE on this release. This is the only observation that can settle a finding whose advisory bounds are git commit ids or whose installed string is not a version, because neither can be ordered against a released version.",
+      "settles_membership": true,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 3,
+        "medium_and_above": 3,
+        "severities": {
+          "high": 1,
+          "medium": 2
+        },
+        "program_reports_its_own_version": false
+      },
+      "verified": true
+    },
+    {
+      "id": "appstream-version_identity",
+      "product": "appstream",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "appstreamcli",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 2,
+        "medium_and_above": 2,
+        "severities": {
+          "medium": 2
+        },
+        "command_exit": 0,
+        "reported_by_program": "AppStream version: 1.1.2",
+        "version_read": "1.1.2",
+        "dpkg_version": "1.1.2-1",
+        "recorded_in_inventory": [
+          "1.1.2-1"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "appstream",
+      "owning_package": "appstream"
+    },
+    {
+      "id": "aspell-version_identity",
+      "product": "aspell",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "aspell",
+          "--version"
+        ],
+        "pattern": "Aspell ([0-9]+(?:\\.[0-9]+)*)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 4,
+        "medium_and_above": 1,
+        "severities": {
+          "medium": 1,
+          "low": 3
+        },
+        "command_exit": 0,
+        "reported_by_program": "@(#) International Ispell Version 3.1.20 (but really Aspell 0.60.8.2)",
+        "version_read": "3.1.20",
+        "dpkg_version": "0.60.8.2-3",
+        "recorded_in_inventory": [
+          "0.60.8.2-3"
+        ],
+        "match": false,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "self_name": "aspell",
+      "package": "aspell",
+      "note": "the program prints its Ispell compatibility banner first (3.1.20) and then states its own version, 0.60.8.2; the banner number is not aspell's version",
+      "owning_package": "aspell"
+    },
+    {
+      "id": "ca_certificates-version_identity",
+      "product": "ca_certificates",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "openssl",
+          "version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 1,
+        "medium_and_above": 1,
+        "severities": {
+          "high": 1
+        },
+        "command_exit": 0,
+        "reported_by_program": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+        "version_read": "3.5.5",
+        "dpkg_version": "20261130ubuntu0.26.04.1",
+        "recorded_in_inventory": [
+          "20261130ubuntu0.26.04.1"
+        ],
+        "match": false,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "self_name": "OpenSSL",
+      "package": "ca-certificates",
+      "note": "ca-certificates has no program that reports its own version; openssl is a different package, so its version cannot be attributed to ca-certificates",
+      "owning_package": "openssl"
+    },
+    {
+      "id": "containerd-version_identity",
+      "product": "containerd",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "containerd",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 6,
+        "medium_and_above": 6,
+        "severities": {
+          "critical": 2,
+          "high": 2,
+          "medium": 2
+        },
+        "command_exit": 0,
+        "reported_by_program": "containerd github.com/containerd/containerd/v2 2.2.2",
+        "version_read": "2.2.2",
+        "dpkg_version": "2.2.2-0ubuntu1.2",
+        "recorded_in_inventory": [
+          "2.2.2-0ubuntu1.2"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "containerd",
+      "owning_package": "containerd"
+    },
+    {
+      "id": "coreutils-version_identity",
+      "product": "coreutils",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "coreutils",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 21,
+        "medium_and_above": 16,
+        "severities": {
+          "high": 3,
+          "medium": 13,
+          "low": 5
+        },
+        "command_exit": 0,
+        "reported_by_program": "coreutils 0.10.0 (multi-call binary)",
+        "version_read": "0.10.0",
+        "dpkg_version": "9.5-1ubuntu2+0.0.0~ubuntu25",
+        "recorded_in_inventory": [
+          "9.5-1ubuntu2+0.0.0~ubuntu25"
+        ],
+        "match": false,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "coreutils",
+      "owning_package": "rust-coreutils",
+      "note": "the binary at /usr/bin/coreutils belongs to package rust-coreutils (0.10.0-1ubuntu2~26.04.1), not the coreutils package (9.5), so the recorded version is not the version of the code that runs; measured with dpkg -S on 2026-12-12"
+    },
+    {
+      "id": "cups-version_identity",
+      "product": "cups",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "cups",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 8,
+        "medium_and_above": 3,
+        "severities": {
+          "medium": 3,
+          "low": 5
+        },
+        "command_exit": 127,
+        "reported_by_program": "",
+        "version_read": "",
+        "dpkg_version": "2.4.16-1ubuntu1.6",
+        "recorded_in_inventory": [
+          "2.4.16-1ubuntu1.6"
+        ],
+        "match": null,
+        "program_reports_its_own_version": false
+      },
+      "verified": false,
+      "package": "cups",
+      "owning_package": null
+    },
+    {
+      "id": "curl-version_identity",
+      "product": "curl",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "curl",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 16,
+        "medium_and_above": 15,
+        "severities": {
+          "critical": 2,
+          "high": 4,
+          "medium": 9,
+          "low": 1
+        },
+        "command_exit": 0,
+        "reported_by_program": "curl 8.18.0 (x86_64-pc-linux-gnu) libcurl/8.18.0 OpenSSL/3.5.5 zlib/1.3.1 brotli/1.2.0 zst",
+        "version_read": "8.18.0",
+        "dpkg_version": "8.18.0-1ubuntu2.8",
+        "recorded_in_inventory": [
+          "8.18.0",
+          "8.18.0-1ubuntu2.8"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "curl",
+      "owning_package": "curl"
+    },
+    {
+      "id": "docker-version_identity",
+      "product": "docker",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "docker",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 6,
+        "medium_and_above": 6,
+        "severities": {
+          "high": 3,
+          "medium": 3
+        },
+        "command_exit": 0,
+        "reported_by_program": "Docker version 29.1.3, build 29.1.3-0ubuntu4.1",
+        "version_read": "29.1.3",
+        "dpkg_version": "",
+        "recorded_in_inventory": [
+          "29.1.3"
+        ],
+        "match": null,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "docker",
+      "owning_package": "docker.io"
+    },
+    {
+      "id": "evolution_data_server-tracker_status",
+      "product": "evolution_data_server",
+      "kind": "tracker_status",
+      "observation": {
+        "cache": "vscan2026_data/tracker_status.json",
+        "release": "resolute"
+      },
+      "proves": "the authoritative fix status for the CVE on this release. This is the only observation that can settle a finding whose advisory bounds are git commit ids or whose installed string is not a version, because neither can be ordered against a released version.",
+      "settles_membership": true,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 2,
+        "medium_and_above": 2,
+        "severities": {
+          "medium": 2
+        },
+        "program_reports_its_own_version": false
+      },
+      "verified": true
+    },
+    {
+      "id": "expat-version_identity",
+      "product": "expat",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "xmlwf",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 4,
+        "medium_and_above": 3,
+        "severities": {
+          "high": 1,
+          "medium": 2,
+          "low": 1
+        },
+        "command_exit": 127,
+        "reported_by_program": "",
+        "version_read": "",
+        "dpkg_version": "",
+        "recorded_in_inventory": [
+          "2.7.4-1ubuntu0.5"
+        ],
+        "match": null,
+        "program_reports_its_own_version": false
+      },
+      "verified": false,
+      "package": "expat",
+      "owning_package": null
+    },
+    {
+      "id": "ffmpeg-version_identity",
+      "product": "ffmpeg",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "ffmpeg",
+          "-version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 222,
+        "medium_and_above": 177,
+        "severities": {
+          "critical": 1,
+          "high": 71,
+          "medium": 105,
+          "low": 45
+        },
+        "command_exit": 0,
+        "reported_by_program": "ffmpeg version 8.0.1-3ubuntu2 Copyright (c) 2000-2025 the FFmpeg developers",
+        "version_read": "8.0.1",
+        "dpkg_version": "7:8.0.1-3ubuntu2",
+        "recorded_in_inventory": [
+          "7:8.0.1-3ubuntu2"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "ffmpeg",
+      "owning_package": "ffmpeg"
+    },
+    {
+      "id": "ghostscript-version_identity",
+      "product": "ghostscript",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "gs",
+          "-h"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 1,
+        "medium_and_above": 1,
+        "severities": {
+          "high": 1
+        },
+        "command_exit": 0,
+        "reported_by_program": "GPL Ghostscript 10.06.0 (2025-09-09)",
+        "version_read": "10.06.0",
+        "dpkg_version": "10.06.0~dfsg-3ubuntu1.2",
+        "recorded_in_inventory": [
+          "10.06.0~dfsg-3ubuntu1.2"
+        ],
+        "match": false,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "ghostscript",
+      "owning_package": "ghostscript"
+    },
+    {
+      "id": "git-version_identity",
+      "product": "git",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "git",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 5,
+        "medium_and_above": 3,
+        "severities": {
+          "high": 1,
+          "medium": 2,
+          "low": 2
+        },
+        "command_exit": 0,
+        "reported_by_program": "git version 2.53.0",
+        "version_read": "2.53.0",
+        "dpkg_version": "1:2.53.0-1ubuntu1.2",
+        "recorded_in_inventory": [
+          "2.53.0"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "git",
+      "owning_package": "git"
+    },
+    {
+      "id": "glibc-tracker_status",
+      "product": "glibc",
+      "kind": "tracker_status",
+      "observation": {
+        "cache": "vscan2026_data/tracker_status.json",
+        "release": "resolute"
+      },
+      "proves": "the authoritative fix status for the CVE on this release. This is the only observation that can settle a finding whose advisory bounds are git commit ids or whose installed string is not a version, because neither can be ordered against a released version.",
+      "settles_membership": true,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 5,
+        "medium_and_above": 3,
+        "severities": {
+          "medium": 3,
+          "low": 2
+        },
+        "program_reports_its_own_version": false
+      },
+      "verified": true
+    },
+    {
+      "id": "gnupg-version_identity",
+      "product": "gnupg",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "gpg",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 3,
+        "medium_and_above": 1,
+        "severities": {
+          "high": 1,
+          "low": 2
+        },
+        "command_exit": 0,
+        "reported_by_program": "gpg (GnuPG) 2.4.8",
+        "version_read": "2.4.8",
+        "dpkg_version": "2.4.8-4ubuntu3.1",
+        "recorded_in_inventory": [
+          "2.4.8-4ubuntu3.1"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "gnupg",
+      "owning_package": "gpg"
+    },
+    {
+      "id": "jq-version_identity",
+      "product": "jq",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "jq",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 2,
+        "medium_and_above": 2,
+        "severities": {
+          "medium": 2
+        },
+        "command_exit": 0,
+        "reported_by_program": "jq-1.8.1",
+        "version_read": "1.8.1",
+        "dpkg_version": "1.8.1-4ubuntu2.2",
+        "recorded_in_inventory": [
+          "1.8.1-4ubuntu2.2"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "jq",
+      "owning_package": "jq"
+    },
+    {
+      "id": "libxfont2-tracker_status",
+      "product": "libxfont2",
+      "kind": "tracker_status",
+      "observation": {
+        "cache": "vscan2026_data/tracker_status.json",
+        "release": "resolute"
+      },
+      "proves": "the authoritative fix status for the CVE on this release. This is the only observation that can settle a finding whose advisory bounds are git commit ids or whose installed string is not a version, because neither can be ordered against a released version.",
+      "settles_membership": true,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 4,
+        "medium_and_above": 4,
+        "severities": {
+          "critical": 1,
+          "high": 3
+        },
+        "program_reports_its_own_version": false
+      },
+      "verified": true
+    },
+    {
+      "id": "linux_kernel-tracker_status",
+      "product": "linux_kernel",
+      "kind": "tracker_status",
+      "observation": {
+        "cache": "vscan2026_data/tracker_status.json",
+        "release": "resolute"
+      },
+      "proves": "the authoritative fix status for the CVE on this release. This is the only observation that can settle a finding whose advisory bounds are git commit ids or whose installed string is not a version, because neither can be ordered against a released version.",
+      "settles_membership": true,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 4791,
+        "medium_and_above": 2550,
+        "severities": {
+          "critical": 161,
+          "high": 1285,
+          "medium": 1104,
+          "low": 3,
+          "none": 2238
+        },
+        "program_reports_its_own_version": false
+      },
+      "verified": true
+    },
+    {
+      "id": "ntfs_3g-version_identity",
+      "product": "ntfs_3g",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "ntfs-3g",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 11,
+        "medium_and_above": 11,
+        "severities": {
+          "high": 9,
+          "medium": 2
+        },
+        "command_exit": 0,
+        "reported_by_program": "ntfs-3g 2022.10.3 integrated FUSE 28",
+        "version_read": "2022.10.3",
+        "dpkg_version": "1:2022.10.3-5ubuntu1.1",
+        "recorded_in_inventory": [
+          "1:2022.10.3-5ubuntu1.1"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "ntfs-3g",
+      "owning_package": "ntfs-3g"
+    },
+    {
+      "id": "openssh-tracker_status",
+      "product": "openssh",
+      "kind": "tracker_status",
+      "observation": {
+        "cache": "vscan2026_data/tracker_status.json",
+        "release": "resolute"
+      },
+      "proves": "the authoritative fix status for the CVE on this release. This is the only observation that can settle a finding whose advisory bounds are git commit ids or whose installed string is not a version, because neither can be ordered against a released version.",
+      "settles_membership": true,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 2,
+        "medium_and_above": 0,
+        "severities": {
+          "low": 2
+        },
+        "program_reports_its_own_version": false
+      },
+      "verified": true
+    },
+    {
+      "id": "openssl-version_identity",
+      "product": "openssl",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "openssl",
+          "version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 12,
+        "medium_and_above": 11,
+        "severities": {
+          "critical": 1,
+          "high": 5,
+          "medium": 5,
+          "none": 1
+        },
+        "command_exit": 0,
+        "reported_by_program": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+        "version_read": "3.5.5",
+        "dpkg_version": "3.5.5-1ubuntu3.8",
+        "recorded_in_inventory": [
+          "3.5.5-1ubuntu3.8"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "openssl",
+      "owning_package": "openssl"
+    },
+    {
+      "id": "openvpn-version_identity",
+      "product": "openvpn",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "openvpn",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 12,
+        "medium_and_above": 9,
+        "severities": {
+          "critical": 1,
+          "high": 5,
+          "medium": 3,
+          "low": 3
+        },
+        "command_exit": 0,
+        "reported_by_program": "OpenVPN 2.7.0 x86_64-pc-linux-gnu [SSL (OpenSSL)] [LZO] [LZ4] [EPOLL] [PKCS11] [MH/PKTINFO",
+        "version_read": "2.7.0",
+        "dpkg_version": "2.7.0-1ubuntu1.4",
+        "recorded_in_inventory": [
+          "2.7.0-1ubuntu1.4"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "openvpn",
+      "owning_package": "openvpn"
+    },
+    {
+      "id": "packagekit-version_identity",
+      "product": "packagekit",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "pkcon",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 4,
+        "medium_and_above": 4,
+        "severities": {
+          "high": 3,
+          "medium": 1
+        },
+        "command_exit": 127,
+        "reported_by_program": "",
+        "version_read": "",
+        "dpkg_version": "1.3.4-3ubuntu1.2",
+        "recorded_in_inventory": [
+          "1.3.4-3ubuntu1.2"
+        ],
+        "match": null,
+        "program_reports_its_own_version": false
+      },
+      "verified": false,
+      "package": "packagekit",
+      "owning_package": null
+    },
+    {
+      "id": "perl-version_identity",
+      "product": "perl",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "perl",
+          "-v"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 2,
+        "medium_and_above": 2,
+        "severities": {
+          "critical": 2
+        },
+        "command_exit": 0,
+        "reported_by_program": "This is perl 5, version 40, subversion 1 (v5.40.1) built for x86_64-linux-gnu-thread-multi",
+        "version_read": "5.40.1",
+        "dpkg_version": "5.40.1-7ubuntu0.5",
+        "recorded_in_inventory": [
+          "5.40.1-7ubuntu0.5"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "perl",
+      "owning_package": "perl-base"
+    },
+    {
+      "id": "python-version_identity",
+      "product": "python",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "python3",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 12,
+        "medium_and_above": 10,
+        "severities": {
+          "high": 7,
+          "medium": 3,
+          "low": 2
+        },
+        "command_exit": 0,
+        "reported_by_program": "Python 3.14.4",
+        "version_read": "3.14.4",
+        "dpkg_version": "3.14.3-0ubuntu2",
+        "recorded_in_inventory": [
+          "3.14.3-0ubuntu2"
+        ],
+        "match": false,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "python3",
+      "owning_package": "python3-minimal",
+      "note": "the recorded version is the python3 package (3.14.3-0ubuntu2) while the interpreter that answers is python3.14 from python3.14-minimal (3.14.4-1ubuntu0.2); measured with dpkg -S on 2026-12-12"
+    },
+    {
+      "id": "rsyslog-version_identity",
+      "product": "rsyslog",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "rsyslogd",
+          "-v"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 1,
+        "medium_and_above": 1,
+        "severities": {
+          "high": 1
+        },
+        "command_exit": 0,
+        "reported_by_program": "rsyslogd  8.2512.0 (aka 2025.12) compiled with:",
+        "version_read": "8.2512.0",
+        "dpkg_version": "8.2512.0-1ubuntu4.5",
+        "recorded_in_inventory": [
+          "8.2512.0-1ubuntu4.5"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "rsyslog",
+      "owning_package": "rsyslog"
+    },
+    {
+      "id": "runc-tracker_status",
+      "product": "runc",
+      "kind": "tracker_status",
+      "observation": {
+        "cache": "vscan2026_data/tracker_status.json",
+        "release": "resolute"
+      },
+      "proves": "the authoritative fix status for the CVE on this release. This is the only observation that can settle a finding whose advisory bounds are git commit ids or whose installed string is not a version, because neither can be ordered against a released version.",
+      "settles_membership": true,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 1,
+        "medium_and_above": 0,
+        "severities": {
+          "low": 1
+        },
+        "program_reports_its_own_version": false
+      },
+      "verified": true
+    },
+    {
+      "id": "screen-version_identity",
+      "product": "screen",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "screen",
+          "-v"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 3,
+        "medium_and_above": 2,
+        "severities": {
+          "medium": 2,
+          "low": 1
+        },
+        "command_exit": 0,
+        "reported_by_program": "Screen version 4.09.01 (GNU) 20-Aug-23",
+        "version_read": "4.09.01",
+        "dpkg_version": "4.9.1-3ubuntu2",
+        "recorded_in_inventory": [
+          "4.9.1-3ubuntu2"
+        ],
+        "match": false,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "screen",
+      "owning_package": "screen"
+    },
+    {
+      "id": "sssd-version_identity",
+      "product": "sssd",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "sssd",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 24,
+        "medium_and_above": 23,
+        "severities": {
+          "medium": 23,
+          "low": 1
+        },
+        "command_exit": 0,
+        "reported_by_program": "2.12.0",
+        "version_read": "2.12.0",
+        "dpkg_version": "2.12.0-1ubuntu5.7",
+        "recorded_in_inventory": [
+          "2.12.0-1ubuntu5.7"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "sssd",
+      "owning_package": "sssd-common"
+    },
+    {
+      "id": "sudo-version_identity",
+      "product": "sudo",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "sudo",
+          "-V"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 1,
+        "medium_and_above": 1,
+        "severities": {
+          "high": 1
+        },
+        "command_exit": 0,
+        "reported_by_program": "sudo-rs 0.2.13-0ubuntu1.3",
+        "version_read": "0.2.13",
+        "dpkg_version": "1.9.17p2-1ubuntu3.2",
+        "recorded_in_inventory": [
+          "1.9.17p2-1ubuntu3.2"
+        ],
+        "match": false,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "self_name": "sudo-rs",
+      "package": "sudo",
+      "note": "the sudo binary on this machine reports itself as sudo-rs 0.2.13, so the recorded package version of sudo (1.9.17p2) is not the version of the code that executes",
+      "owning_package": null
+    },
+    {
+      "id": "systemd-version_identity",
+      "product": "systemd",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "systemd",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 5,
+        "medium_and_above": 4,
+        "severities": {
+          "medium": 4,
+          "low": 1
+        },
+        "command_exit": 127,
+        "reported_by_program": "",
+        "version_read": "",
+        "dpkg_version": "259.9-0ubuntu0.1",
+        "recorded_in_inventory": [
+          "259.9-0ubuntu0.1"
+        ],
+        "match": null,
+        "program_reports_its_own_version": false
+      },
+      "verified": false,
+      "package": "systemd",
+      "owning_package": null
+    },
+    {
+      "id": "tar-version_identity",
+      "product": "tar",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "tar",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 12,
+        "medium_and_above": 12,
+        "severities": {
+          "high": 5,
+          "medium": 7
+        },
+        "command_exit": 0,
+        "reported_by_program": "tar (GNU tar) 1.35",
+        "version_read": "1.35",
+        "dpkg_version": "1.35+dfsg-4ubuntu0.5",
+        "recorded_in_inventory": [
+          "1.35+dfsg-4ubuntu0.5"
+        ],
+        "match": false,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "tar",
+      "owning_package": "tar"
+    },
+    {
+      "id": "tesseract_ocr-version_identity",
+      "product": "tesseract_ocr",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "tesseract",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 8,
+        "medium_and_above": 8,
+        "severities": {
+          "high": 5,
+          "medium": 3
+        },
+        "command_exit": 0,
+        "reported_by_program": "tesseract 5.5.0",
+        "version_read": "5.5.0",
+        "dpkg_version": "5.5.0-1build1",
+        "recorded_in_inventory": [
+          "5.5.0-1build1"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "tesseract-ocr",
+      "owning_package": "tesseract-ocr"
+    },
+    {
+      "id": "tor-version_identity",
+      "product": "tor",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "tor",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 1,
+        "medium_and_above": 1,
+        "severities": {
+          "medium": 1
+        },
+        "command_exit": 0,
+        "reported_by_program": "Tor version 0.4.9.11.",
+        "version_read": "0.4.9.11",
+        "dpkg_version": "0.4.9.11-0ubuntu0.26.04.1",
+        "recorded_in_inventory": [
+          "0.4.9.11-0ubuntu0.26.04.1"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "tor",
+      "owning_package": "tor"
+    },
+    {
+      "id": "ubuntu_linux-tracker_status",
+      "product": "ubuntu_linux",
+      "kind": "tracker_status",
+      "observation": {
+        "cache": "vscan2026_data/tracker_status.json",
+        "release": "resolute"
+      },
+      "proves": "the authoritative fix status for the CVE on this release. This is the only observation that can settle a finding whose advisory bounds are git commit ids or whose installed string is not a version, because neither can be ordered against a released version.",
+      "settles_membership": true,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 2,
+        "medium_and_above": 2,
+        "severities": {
+          "high": 2
+        },
+        "program_reports_its_own_version": false
+      },
+      "verified": true
+    },
+    {
+      "id": "util_linux-version_identity",
+      "product": "util_linux",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "mount",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 4,
+        "medium_and_above": 3,
+        "severities": {
+          "high": 1,
+          "medium": 2,
+          "low": 1
+        },
+        "command_exit": 0,
+        "reported_by_program": "mount from util-linux 2.41.3 (libmount 2.41.3: selinux, smack, btrfs, verity, namespaces, ",
+        "version_read": "2.41.3",
+        "dpkg_version": "2.41.3-3ubuntu2.4",
+        "recorded_in_inventory": [
+          "2.41.3-3ubuntu2.4"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "util-linux",
+      "owning_package": "mount"
+    },
+    {
+      "id": "vlc-version_identity",
+      "product": "vlc",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "vlc",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 3,
+        "medium_and_above": 3,
+        "severities": {
+          "high": 1,
+          "medium": 2
+        },
+        "command_exit": 0,
+        "reported_by_program": "VLC version 3.0.23 Vetinari (3.0.23-2-0-g79128878dd)",
+        "version_read": "3.0.23",
+        "dpkg_version": "3.0.23-1",
+        "recorded_in_inventory": [
+          "3.0.23-1"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "vlc",
+      "owning_package": "vlc-bin"
+    },
+    {
+      "id": "xrdp-version_identity",
+      "product": "xrdp",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "xrdp",
+          "--version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 18,
+        "medium_and_above": 18,
+        "severities": {
+          "critical": 4,
+          "high": 7,
+          "medium": 7
+        },
+        "command_exit": 127,
+        "reported_by_program": "",
+        "version_read": "",
+        "dpkg_version": "0.9.24-4",
+        "recorded_in_inventory": [
+          "0.9.24-4"
+        ],
+        "match": null,
+        "program_reports_its_own_version": false
+      },
+      "verified": false,
+      "package": "xrdp",
+      "owning_package": null
+    },
+    {
+      "id": "xwayland-version_identity",
+      "product": "xwayland",
+      "kind": "version_identity",
+      "observation": {
+        "cmd": [
+          "Xwayland",
+          "-version"
+        ],
+        "pattern": "([0-9]+(?:\\.[0-9]+)+)",
+        "compare_with": "dpkg package version"
+      },
+      "proves": "the running program's own reported version against the recorded package version. A mismatch shows the recorded string is not the version of the code that executes; it does not show whether a fix is present.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 31,
+        "medium_and_above": 31,
+        "severities": {
+          "high": 22,
+          "medium": 9
+        },
+        "command_exit": 0,
+        "reported_by_program": "The X.Org Foundation Xwayland Version 24.1.10 (12401010)",
+        "version_read": "24.1.10",
+        "dpkg_version": "2:24.1.10-1ubuntu0.1",
+        "recorded_in_inventory": [
+          "2:24.1.10-1ubuntu0.1"
+        ],
+        "match": true,
+        "program_reports_its_own_version": true
+      },
+      "verified": true,
+      "package": "xwayland",
+      "owning_package": "xwayland"
+    },
+    {
+      "id": "zlib-tracker_status",
+      "product": "zlib",
+      "kind": "tracker_status",
+      "observation": {
+        "cache": "vscan2026_data/tracker_status.json",
+        "release": "resolute"
+      },
+      "proves": "the authoritative fix status for the CVE on this release. This is the only observation that can settle a finding whose advisory bounds are git commit ids or whose installed string is not a version, because neither can be ordered against a released version.",
+      "settles_membership": true,
+      "severity_floor": "medium",
+      "manual_check": "For a medium-and-above finding of this product the fix status must be read on the Ubuntu CVE tracker page for the source package on resolute, and the installed version compared with the fixed version. A distro package can carry a backported fix under the same upstream version, so the version match alone is not the verdict.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json (per-CVE page; the bulk endpoint rejects a release filter and times out)",
+      "observed": {
+        "date": "2026-12-12",
+        "speculative_findings_for_this_product": 2,
+        "medium_and_above": 2,
+        "severities": {
+          "critical": 1,
+          "high": 1
+        },
+        "program_reports_its_own_version": false
+      },
+      "verified": true
+    },
+    {
+      "id": "kernel-module-attack-path",
+      "product": "linux_kernel",
+      "kind": "attack_path",
+      "observation": {
+        "config": [
+          "CONFIG_CRYPTO_USER_ALGIF_AEAD"
+        ],
+        "module": "algif_aead"
+      },
+      "proves": "whether the code path the CVE needs is reachable: the module is loaded, or the config option is built in (y). 'm' without being loaded, 'n', or an absent option means that path is not reachable from user space.",
+      "settles_membership": false,
+      "settles_exploitability": true,
+      "severity_floor": "medium",
+      "manual_check": "reachability is not the same as being unpatched: the fix status still has to come from the tracker page for the CVE.",
+      "authority": "kernel config for the running release + /proc/modules",
+      "observed": {
+        "date": "2026-12-12",
+        "config_source": "/boot/config-7.0.0-48-generic",
+        "config_entries": 10292,
+        "config_error": null,
+        "loaded_modules": 214,
+        "CONFIG_CRYPTO_USER_ALGIF_AEAD": "absent",
+        "algif_aead_loaded": false,
+        "finding_dropped_by_this_plugin": 1
+      },
+      "verified": true,
+      "cves": [
+        "CVE-2026-31431"
+      ],
+      "note": "curated: the attack path is recorded for this CVE only. A plugin cannot claim a code path for a CVE it has no data for."
+    },
+    {
+      "id": "kernel-commit-hash-bounds",
+      "product": "linux_kernel",
+      "kind": "version_bound",
+      "observation": {
+        "note": "advisory bounds compared with the installed release"
+      },
+      "proves": "whether the installed version can be ordered against the advisory bounds at all. When the bounds are commit ids it cannot, and the finding must be stated as unverified rather than as a match.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "for each medium-and-above kernel finding the tracker status of source package linux on resolute is the authority. Sample of 40 findings checked on 2026-12-11: 16 released, 8 not-affected, 11 needed, 5 pending - 24 of the 40 were not valid as reported, because the reported match came from ordering a commit hash as if it were a version.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json",
+      "observed": {
+        "date": "2026-12-12",
+        "installed_kernel": "7.0.0-48-generic",
+        "dpkg_package_version": "7.0.0-48.48",
+        "commit_hash_bounds_findings": 3617,
+        "computable_bounds_findings": 1174,
+        "tracker_cache_entries": 66,
+        "settled_by_cache_in_the_last_run": 0
+      },
+      "verified": true
+    },
+    {
+      "id": "firefox-snap-runtime-version",
+      "product": "firefox",
+      "kind": "runtime_source",
+      "observation": {
+        "cmd": [
+          "snap",
+          "list",
+          "firefox"
+        ],
+        "also": [
+          "dpkg-query",
+          "-W",
+          "-f",
+          "${version}\n",
+          "firefox"
+        ]
+      },
+      "proves": "which build actually runs. Firefox on this release is a snap; the dpkg entry is a transitional package whose version field is packaging metadata, not a software version, so version math against it is invalid.",
+      "settles_membership": true,
+      "severity_floor": "medium",
+      "manual_check": "compare the snap version with the upstream fix target. The dpkg shim must never be ordered against a CVE range.",
+      "authority": "snap list (read-only) + https://ubuntu.com/security/cves/<CVE>.json",
+      "observed": {
+        "date": "2026-12-12",
+        "snap": {
+          "version": "162.0-1",
+          "rev": "9322",
+          "tracking": "latest/stable/\u2026"
+        },
+        "dpkg_version_field": "1:1snap1-0ubuntu9.1",
+        "dpkg_status": "install ok installed",
+        "shim_is_not_a_version": true,
+        "findings_before_the_fix": 481,
+        "findings_now": 0
+      },
+      "verified": true
+    },
+    {
+      "id": "pip-installed-package",
+      "product": "*",
+      "kind": "runtime_source",
+      "observation": {
+        "src": "pip"
+      },
+      "proves": "a pip-installed copy is a fact about what is installed, not a verdict. Ubuntu backports fixes into the same upstream version, so a pip copy matching a vulnerable upstream range is not exonerated by its source.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "62 P1 findings were checked one-to-one as pip or upstream installs on 2026-12-11; each still needs the tracker page for the source package on resolute to know whether the distro build carries the fix.",
+      "authority": "https://ubuntu.com/security/cves/<CVE>.json",
+      "observed": {
+        "date": "2026-12-12",
+        "verified_p1_sample": 62
+      },
+      "verified": true
+    },
+    {
+      "id": "kev-record",
+      "product": "*",
+      "kind": "data_fact",
+      "observation": {
+        "file": "vscan2026_data/kev.json"
+      },
+      "proves": "the KEV entry itself: a CVE listed in the catalog is listed in the catalog. Nothing is inferred about the host beyond the version match.",
+      "settles_membership": false,
+      "severity_floor": "medium",
+      "manual_check": "KEV says the vulnerability is exploited in the wild; it does not say this host runs a vulnerable build.",
+      "authority": "CISA KEV",
+      "observed": {
+        "date": "2026-12-12",
+        "refresh_days": 31
+      },
+      "verified": true
+    }
+  ],
+  "manual_verification": {
+    "applies_to": "findings of severity MEDIUM and above whose version alone cannot decide the claim",
+    "release": "resolute",
+    "kernel_sample_2026_12_11": {
+      "method": "40 kernel findings compared with the Ubuntu tracker status for source package linux on resolute",
+      "released": 16,
+      "not_affected": 8,
+      "needed": 11,
+      "pending": 5,
+      "invalid_as_reported": 24,
+      "cause": "the reported match came from ordering a git commit id as if it were a version; 1,978 matched by luck, 1,615 were dropped as unordered"
+    },
+    "firefox_2026_12_11": {
+      "method": "snap inventory against the fix targets",
+      "findings_before": 481,
+      "findings_after": 0,
+      "cause": "the snap build is ahead of every fix target, and the dpkg entry is a transitional package whose version field is metadata"
+    },
+    "p1_sample_2026_12_11": {
+      "method": "62 confirmed P1 findings checked one-to-one against the installed pip/upstream copies",
+      "verified": 62,
+      "note": "Ubuntu backports into the same upstream version, so a pip copy is not exonerated by its source"
+    },
+    "tracker_source": {
+      "authoritative": "per-CVE page https://ubuntu.com/security/cves/<CVE>.json",
+      "bulk_endpoint": "rejects a release filter (HTTP 422) and times out (504), so the per-CVE page is the only usable authority; fetches are capped at 12 per run",
+      "cache_entries": 66,
+      "settled_in_the_last_run": 0
+    },
+    "coverage": {
+      "products_with_medium_and_above_speculative_findings": 40,
+      "plugins": 47,
+      "products_without_a_version_command": [
+        "apport",
+        "evolution_data_server",
+        "glibc",
+        "libxfont2",
+        "linux_kernel",
+        "ubuntu_linux",
+        "zlib"
+      ],
+      "measured_run_2026_12_12": {
+        "source": "local scan of this host, plugins applied (read-only observations)",
+        "findings": 5417,
+        "observations_applied": 15136,
+        "verdicts": {
+          "settled": 0,
+          "qualifies": 98,
+          "identity": 427,
+          "mismatch": 34,
+          "different_program": 2,
+          "attack_path": 0,
+          "orderable": 1174,
+          "cannot": 13435,
+          "remote": 0
+        },
+        "medium_and_above_carrying_a_manual_step": 8320,
+        "membership": {
+          "computed": 1785,
+          "unverified": 3632
+        },
+        "note": "settled is 0 on this host: no observation on this machine is the authority for a membership claim, so the numbers report facts, not verdicts"
+      }
+    }
+  }
+}
