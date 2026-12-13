@@ -175,7 +175,7 @@ with dates). A plugin is a **read-only observation** of one of five kinds:
 | kind | what it can answer | what it cannot answer |
 |---|---|---|
 | `version_identity` | whether the program's own reported version equals the recorded package version | whether that version is inside an advisory range |
-| `tracker_status` | the distro's own status for the CVE on this release, from the existing cache | anything not in the cache |
+| `tracker_status` | the distro's own status for the CVE on the release the host reports, from the existing cache | anything not in the cache, or a release other than the host's |
 | `attack_path` | whether the code path exists on the running kernel, for the CVEs the catalog has data for | the path for a CVE the catalog has no record of |
 | `runtime_source` | which install the finding rests on (snap, pip, npm) | whether that install carries the fix |
 | `data_fact` | whether a data file (KEV) lists the CVE | whether this host is affected by it |
@@ -215,11 +215,38 @@ catalog is scoped to `CVE-2026-31431`), bounds orderable 1,174, could not decide
 that on this host the plugin layer records facts and does not settle membership; the
 numbers are printed as measured, not as verdicts.
 
+## Release guard (v2.4.1) — the distro cache is authority for one release only
+
+`distro_status.json` holds fix rows for one release codename. Before v2.4.1 every host was
+judged by those rows, so a host running a different release could be called patched by a fix
+version published for another release. `authority_release()` now resolves the release per host
+from that host's own inventory (`VERSION_CODENAME`), and the rule is:
+
+- a host reporting a codename different from the cache's is **not** confirmed or dropped from
+  the cached rows: the finding stays POTENTIAL, carries `distro_release`, and the evidence names
+  both releases;
+- tracker verdicts are read for the release the host runs, and each verdict names the release
+  it was read from;
+- cached tracker rows are not carried across releases — a finding is settled only when the cache
+  holds rows for the release that host reports;
+- a host that reports no codename is judged against the cached release, and the tool states
+  that as an assumption instead of presenting it as authority.
+
+Measured on 2026-12-13 (recorded in `detections.json` under
+`manual_verification.distro_release_guard_2026_12_13`): with the cache pointed at a fixture
+release that is not this host's, 4,395 findings were guarded by the USN pass (4,388 remain, all
+potential, none confirmed or dropped from the cached rows), 8 tracker verdicts were read for
+this host's own release, and 2,562 findings were guarded in the cached-tracker pass, 0 settled
+because the cache holds no rows for the host's release. With the cache release set back to this
+host's codename the guard does not fire and the v2.4.0 numbers are unchanged.
+
 ## Testing status (honest)
 
-- `bash tests/run_tests.sh`: 15 checks, all passing (49 unit tests + integration
+- `bash tests/run_tests.sh`: 17 checks, all passing (55 unit tests + integration
   with a synthetic cache, live HTTP fingerprinting, cache portability, TUI smoke,
-  the two credential-route checks that name which route the tool saw, and three
+  the two credential-route checks that name which route the tool saw, two release-guard
+  checks (a host reporting another codename is not judged by the cached rows; the same
+  cache still applies when the host reports that codename), and three
   plugin checks: the catalog is format 2 with read-only kinds and a recorded manual
   step for every medium-and-above finding; `--dry-run` writes nothing and reports
   what it would have written; the write path records observations and marks a

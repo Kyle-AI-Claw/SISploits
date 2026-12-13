@@ -382,6 +382,40 @@ bounds orderable 1,174, cannot-decide 13,435, remote 0, medium-and-above carryin
 step 8,320. Membership in the same run: computed 1,785, unverified 3,632; confidence confirmed 118,
 potential 5,299; P0 1, P1 62.
 
+## 7d. Release guard (v2.4.1) — one release's rows are not authority for another host
+
+`distro_status.json` holds fix rows for one release (`release`), and the tracker cache is keyed
+per release. Before v2.4.1 the USN pass, the tracker pass, the cached-tracker pass and the
+`tracker_status` plugins all read the cached release for every host, so a host running another
+codename was judged by rows that do not describe it: a fix version published for release A was
+taken as proof that a host on release B is patched, and a `not-affected` status recorded for
+release A was taken as a verdict for release B.
+
+`authority_release(inv, cache_release)` decides the release per host from that host's own
+inventory (the `os-codename` item, read from `VERSION_CODENAME`):
+
+- **Mismatch is stated, not applied.** The finding is not confirmed or dropped from the cached
+  rows; it stays POTENTIAL (a live service fingerprint still stands), carries `distro_release`,
+  and its evidence names both releases and the step a human must take.
+- **Tracker verdicts are read for the host's release**, and each verdict names the release it
+  came from. The prefetch is keyed by (CVE, release), so no verdict is read from another
+  release's rows.
+- **Cached tracker rows are not carried across releases.** A finding is settled only where the
+  cache holds rows for the release that host reports; a `tracker_status` plugin whose recorded
+  release is not the host's reports `cannot-decide`.
+- **A host with no codename is an assumption**, and the tool says so instead of deciding silently.
+
+Measured on 2026-12-13 (this host, recorded in `detections.json` under
+`manual_verification.distro_release_guard_2026_12_13`): with the cache pointed at a fixture
+release that is not this host's, 4,395 findings were guarded by the USN pass (4,388 remain, all
+potential, 0 confirmed or dropped from the cached rows), 8 tracker verdicts were read for this
+host's own release (6 dropped from it), and 2,562 findings were guarded in the cached-tracker
+pass with 0 settled. Re-running with the cache release set to this host's codename fires no
+guard and reproduces the 2026-12-12 numbers exactly (5,417 findings, confirmed 118 /
+potential 5,299, membership 1,785 computed / 3,632 unverified, plugin verdicts unchanged), so
+the guard changed nothing on this host — it only refuses to borrow authority across releases.
+Suite: 17 checks, 55 unit tests, all passing.
+
 ## 8. Fact-check protocol (v2.2.0)
 
 For every P0/P1 CONFIRMED finding and the top mitigation groups, the

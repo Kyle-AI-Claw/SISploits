@@ -30,7 +30,7 @@ import urllib.error as _uerr
 import urllib.request as _ureq
 
 APP_NAME = "vscan2026"
-APP_VER = "2.4.0"
+APP_VER = "2.4.1"
 # Cache lives in a folder NEXT TO THE SCRIPT (portable): vscan2026_data/.
 # It now holds 3 files (cve_cache.json, kev.json, distro_status.json), so a
 # folder is used per the project's portability rule. VSCAN_CACHE_DIR
@@ -1515,6 +1515,27 @@ def local_codename():
         pass
     return None
 
+def _host_codename(inv):
+    """Release the host itself reports in its own inventory (None if unknown)."""
+    for item in inv or []:
+        if item.get("src") == "os-codename" and item.get("name"):
+            return str(item["name"]).strip().lower()
+    return None
+
+def authority_release(inv, cache_release):
+    """-> (release this host must be judged against, mismatch_bool).
+
+    The distro cache holds fix rows for ONE release. A fix version published
+    for that release says nothing about a host running a different release, so
+    a host that reports its own codename is judged against its own codename,
+    and the cached rows are not authority for it. Every verdict is then read
+    from - and named by - the release it came from.
+    """
+    host_c = _host_codename(inv)
+    if host_c and cache_release and host_c != cache_release:
+        return host_c, True
+    return host_c or cache_release, False
+
 def kernel_flavor_source(uname_r):
     """Map a kernel release string to its Ubuntu source-package name:
     7.0.0-44-generic -> 'linux' (generic); 6.8.0-1012-aws -> 'linux-aws'."""
@@ -1592,7 +1613,9 @@ def _is_os_finding(f):
 
 def resolve_distro_status(findings, inv_map):
     """Apply authoritative USN resolution to distro-managed findings.
-    Returns (findings, applied_bool)."""
+    A host reporting a release other than the cached one is not judged by the
+    cached rows: it keeps POTENTIAL and names the difference (see
+    authority_release). Returns (findings, applied_bool)."""
     data = load_distro_cache()
     if not data:
         return findings, False
@@ -1600,11 +1623,29 @@ def resolve_distro_status(findings, inv_map):
     fixed = data["fixed"]
     inv_map = inv_map or {}
     out, dropped, confirmed, downgraded, esm = [], 0, 0, 0, 0
+    guard, no_release = 0, 0
+    guard_releases = set()
     key_sort = _fnx.cmp_to_key(dpkg_cmp)
     for f in findings:
         inv = inv_map.get(f.get("host")) or []
         srcs = set(f.get("srcs") or [])
         uname_r = _kernel_release_from_inventory(inv)
+        rel, mismatched = authority_release(inv, codename)
+        if mismatched:
+            guard += 1
+            guard_releases.add(rel)
+            f["distro_release"] = rel
+            if f["confidence"] != CONF_VERIFIED:
+                f["confidence"] = CONF_POTENTIAL
+            f["evidence"].append(
+                "USN cache is for %s, this host reports %s - fix versions are "
+                "per release, so the cached rows are not authority for this "
+                "host (verify the Ubuntu CVE tracker for %s)" %
+                (codename, rel, rel))
+            out.append(f)
+            continue
+        if not rel:
+            no_release += 1
         if _is_os_finding(f):
             # OS-level CPE claim: refutable with the OS kernel's fix state.
             # No USN row -> leave to the tracker pass (not-affected verdict).
@@ -1685,6 +1726,15 @@ def resolve_distro_status(findings, inv_map):
         info("Distro verification (USN, %s): %d patched->dropped, %d "
              "confirmed vulnerable, %d downgraded (%d ESM-only)" %
              (codename, dropped, confirmed, downgraded, esm))
+    if guard:
+        warn("Release guard: %d finding(s) belong to a host reporting a "
+             "different release (%s) than the cached USN data (%s); none of "
+             "them was confirmed or dropped from the cached rows" %
+             (guard, ", ".join(sorted(guard_releases)), codename))
+    if no_release:
+        warn("Release guard: %d finding(s) come from a host that reports no "
+             "codename, so the cached rows for %s were applied to them as an "
+             "assumption" % (no_release, codename))
     return out, True
 
 # ==================== Ubuntu CVE tracker verification (targeted) ===========
@@ -1750,12 +1800,15 @@ def _finding_distro_evidence(f):
 def verify_with_tracker(findings, inv_map):
     """Consult the Ubuntu CVE tracker for surviving high-priority confirmed
     findings. Drops findings the tracker marks not-affected/DNE, and
-    confirms/drops per released fix versions. Returns (findings, stats)."""
+    confirms/drops per released fix versions. The status read is the release
+    the finding's host reports, not necessarily the cached one
+    (authority_release). Returns (findings, stats)."""
     data = load_distro_cache()
     codename = (data.get("release") or "").lower() if data else \
         local_codename()
     if not codename:
         return findings, None
+    inv_map = inv_map or {}
     cand = [f for f in findings
             if _finding_distro_evidence(f) and
             ((f["confidence"] == CONF_CONFIRMED and
@@ -1789,21 +1842,30 @@ def verify_with_tracker(findings, inv_map):
         return findings, None
     info("Verifying %d finding(s) with the Ubuntu CVE tracker..." %
          len(cand_ids))
-    # pre-fetch all needed tracker pages concurrently (cached after run 1)
-    cves_needed = {f["cve"] for f in findings if id(f) in cand_ids}
+    # pre-fetch all needed tracker pages concurrently (cached after run 1).
+    # One (cve, release) per finding: a status row for a release the host does
+    # not run is not a verdict for it, so the release asked for is the host's.
+    needed = sorted({(f["cve"], authority_release(
+        inv_map.get(f.get("host")) or [], codename)[0])
+        for f in findings if id(f) in cand_ids})
     try:
         with _cf.ThreadPoolExecutor(max_workers=6) as ex:
-            list(ex.map(lambda c: tracker_status_for(c, codename),
-                        sorted(cves_needed)))
+            list(ex.map(lambda k: tracker_status_for(k[0], k[1]), needed))
     except Exception as e:
         warn("Tracker prefetch failed: %s" % e)
-    out, dropped, confirmed, kept = [], 0, 0, 0
+    out, dropped, confirmed, kept, guard = [], 0, 0, 0, 0
+    guard_releases = set()
     for f in findings:
         if id(f) not in cand_ids:
             out.append(f)
             continue
         inv = inv_map.get(f.get("host")) or []
         uname_r = _kernel_release_from_inventory(inv)
+        rel_name, mismatched = authority_release(inv, codename)
+        if mismatched:
+            guard += 1
+            guard_releases.add(rel_name)
+            f["distro_release"] = rel_name
         is_os = id(f) in os_ids
         inst = f.get("version")
         if f["product"] in KERNEL_PRODUCTS or is_os:
@@ -1811,7 +1873,7 @@ def verify_with_tracker(findings, inv_map):
                 f.get("version"))
         else:
             inst = _dpkg_version_for(inv, f["product"]) or f.get("version")
-        rel = tracker_status_for(f["cve"], codename)
+        rel = tracker_status_for(f["cve"], rel_name)
         is_up = id(f) in up_ids     # upstream install: limited verdict set
         verdict = None
         if rel:
@@ -1844,7 +1906,7 @@ def verify_with_tracker(findings, inv_map):
                         opens.append((status, ver))
                 if drops:
                     verdict = ("drop", "%s: %s on %s" %
-                               (srcc, drops[0][0], codename))
+                               (srcc, drops[0][0], rel_name))
                     break
                 if releases:
                     ver = releases[0][1]
@@ -1857,7 +1919,7 @@ def verify_with_tracker(findings, inv_map):
                     break
                 if opens:
                     verdict = ("keep", "%s: fix %s on %s" %
-                               (srcc, opens[0][0], codename))
+                               (srcc, opens[0][0], rel_name))
                     break
         if verdict and verdict[0] == "confirm" and is_os:
             # OS-level findings stay potential: a vulnerable kernel makes
@@ -1882,14 +1944,19 @@ def verify_with_tracker(findings, inv_map):
         out.append(f)
     info("Tracker verification: %d dropped (not-affected/patched), %d "
          "confirmed, %d kept" % (dropped, confirmed, kept))
-    return out, {"dropped": dropped, "confirmed": confirmed, "kept": kept}
+    if guard:
+        warn("Release guard (tracker): %d finding(s) were read against the "
+             "release their host reports (%s), not the cached one (%s)" %
+             (guard, ", ".join(sorted(guard_releases)), codename))
+    return out, {"dropped": dropped, "confirmed": confirmed, "kept": kept,
+                 "release_guard": guard}
 
 def resolve_cached_tracker_verdicts(findings, inv_map):
     """Findings whose range membership cannot be computed (advisory bounds are
     git commit ids) rest on an assumption about the installed build. Where the
-    tracker cache already holds the authoritative status for this host's distro
-    release, use it - no new fetches - and leave the rest stated as unverified
-    rather than as a match."""
+    tracker cache already holds the authoritative status for the release this
+    host reports (authority_release), use it - no new fetches - and leave the
+    rest stated as unverified rather than as a match."""
     data = load_distro_cache()
     codename = (data.get("release") or "").lower() if data else \
         local_codename()
@@ -1898,7 +1965,10 @@ def resolve_cached_tracker_verdicts(findings, inv_map):
     cache = load_tracker_cache()
     if not cache:
         return findings, 0, 0
+    inv_map = inv_map or {}
     out, dropped, settled = [], 0, 0
+    guard, settled_cross = 0, 0
+    guard_releases = set()
     for f in findings:
         if f.get("membership") != "unverified":
             out.append(f)
@@ -1908,10 +1978,15 @@ def resolve_cached_tracker_verdicts(findings, inv_map):
             continue
         inv = inv_map.get(f.get("host")) or []
         uname_r = _kernel_release_from_inventory(inv)
+        rel_name, mismatched = authority_release(inv, codename)
+        if mismatched:
+            guard += 1
+            guard_releases.add(rel_name)
+            f["distro_release"] = rel_name
         srcc = st = ver = None
         for pkgc in distro_pkg_candidates(f["product"], uname_r):
             entry = ((cache.get(f["cve"]) or {}).get("releases") or {}).get(
-                codename, {}).get(pkgc)
+                rel_name, {}).get(pkgc)
             if entry:
                 srcc, st, ver = pkgc, entry[0][0], entry[0][1]
                 break
@@ -1919,6 +1994,8 @@ def resolve_cached_tracker_verdicts(findings, inv_map):
             out.append(f)
             continue
         settled += 1
+        if mismatched:
+            settled_cross += 1
         if f["product"] in KERNEL_PRODUCTS:
             inst = kernel_pkg_version(inv) or _uname_to_pkgver(
                 f.get("version"))
@@ -1927,15 +2004,21 @@ def resolve_cached_tracker_verdicts(findings, inv_map):
         if st in TRACKER_DROP_STATUSES:
             dropped += 1
             f["evidence"].append("Ubuntu tracker cache: %s on %s (%s)" %
-                                 (st, codename, srcc))
+                                 (st, rel_name, srcc))
             continue
         if st == "released" and ver and dpkg_cmp(inst, ver) >= 0:
             dropped += 1
             f["evidence"].append("Ubuntu tracker cache: fixed in %s on %s "
-                                 "<= installed %s" % (ver, codename, inst))
+                                 "<= installed %s" % (ver, rel_name, inst))
             continue
-        f["evidence"].append("Ubuntu tracker cache: %s on %s" % (st, codename))
+        f["evidence"].append("Ubuntu tracker cache: %s on %s" % (st, rel_name))
         out.append(f)
+    if guard:
+        warn("Release guard (cached tracker): %d finding(s) are on a host "
+             "reporting %s instead of the cached %s; %d of them had rows for "
+             "the host's own release in the tracker cache and were settled "
+             "from those" % (guard, ", ".join(sorted(guard_releases)), codename,
+                             settled_cross))
     return out, dropped, settled
 
 # ======================================= curated detection checks ==========
@@ -2188,21 +2271,28 @@ def run_plugin(pl, finding, inv, local=True, memo=None):
     if kind == "tracker_status":
         cache = _memoized(memo, "tracker_cache", load_tracker_cache)
         data = _memoized(memo, "distro_cache", load_distro_cache)
-        codename = _memoized(memo, "codename", lambda: (
-            (data.get("release") or "").lower() if data else local_codename()) or "")
-        if not cache or not codename:
+        cached_release = ((data.get("release") or "").lower() if data
+                          else local_codename()) or ""
+        rel_name, _mismatched = authority_release(inv, cached_release)
+        obs_release = (obs.get("release") or "").lower()
+        if obs_release and rel_name and obs_release != rel_name:
+            return ("cannot-decide",
+                    "the recorded observation is for release %s, this host reports %s, so "
+                    "the status recorded there is not authority for this host" %
+                    (obs_release, rel_name))
+        if not cache or not rel_name:
             return ("cannot-decide", "no cached tracker status for this release")
         entry = ((cache.get(finding.get("cve")) or {}).get("releases") or {}).get(
-            codename) or {}
+            rel_name) or {}
         uname_r = _kernel_release_from_inventory(inv)
         for pkgc in distro_pkg_candidates(finding.get("product"), uname_r):
             hit = entry.get(pkgc)
             if hit:
                 return (("settled" if settles else "qualifies"),
-                        "tracker cache: %s on %s (%s)" % (hit[0][0], codename, pkgc))
+                        "tracker cache: %s on %s (%s)" % (hit[0][0], rel_name, pkgc))
         return ("cannot-decide",
                 "the cache holds no status for %s on %s" % (finding.get("cve"),
-                                                             codename))
+                                                             rel_name))
     if kind == "attack_path":
         cves = pl.get("cves") or []
         if cves and finding.get("cve") not in cves:
@@ -3182,6 +3272,12 @@ to hosts running that distro) AND the installed version must fall inside
 version-bounded advisory ranges. Wildcard/unbounded CPE entries are ignored
 whenever the advisory pins any version, and produce POTENTIAL-only findings
 otherwise &mdash; this removes the version-only false positives.</div>
+<div class="note"><b>Release guard:</b> the distro status cache holds fix rows for
+one release. A fix version published for that release is not authority for a host
+running a different release, so a host that reports its own codename is judged
+against its own codename, and the difference is recorded in the finding. A host
+that reports no codename is judged against the cached release, and the report says
+so as an assumption.</div>
 <div class="note"><b>Limitations:</b> package-based matches may miss vendor
 backported fixes (verify with your distro advisory). OS-CPE matches are
 labeled POTENTIAL and filtered to CVSS &ge; 7 or KEV. Network-only detection

@@ -207,6 +207,86 @@ if grep -q "CVE cache file : $T/bin/vscan2026_data/cve_cache.json" \
   pass "portability: cache read/written in vscan2026_data/ next to script"
 else fail "portability: cache next to script"; cat "$T/port.log"; fi
 
+# ---- 5c. release guard: the distro cache holds fix rows for ONE release, so a
+#         host reporting a different codename must not be judged by them --------
+export VSCAN_CACHE_DIR="$T/guard"
+mkdir -p "$T/guard"
+cp detections.json "$T/guard/detections.json"
+cp "$T/cache/cve_cache.json" "$T/guard/cve_cache.json"
+python3 - "$T" <<'PY'
+import datetime, json, os, sys
+T = sys.argv[1]
+host = ""
+try:
+    for line in open("/etc/os-release"):
+        if line.startswith("VERSION_CODENAME="):
+            host = line.split("=", 1)[1].strip().strip('"').lower()
+except Exception:
+    pass
+fixture = "noble" if host != "noble" else "jammy"
+json.dump({"format": 2, "release": fixture, "count": 1,
+           "fetched": datetime.datetime.now().isoformat(),
+           "fixed": {"CVE-2026-WILD": {"python": ["9.9.9-1ubuntu0.1"]}}},
+          open(os.path.join(T, "guard", "distro_status.json"), "w"))
+open(os.path.join(T, "guard", "fixture.txt"), "w").write(fixture + "\n" + host)
+PY
+FIX=$(sed -n 1p "$T/guard/fixture.txt"); HOSTC=$(sed -n 2p "$T/guard/fixture.txt")
+./vscan2026.sh --min-cvss 0 --report "$T/guard/rep.html" \
+    --json-out "$T/guard/rep.json" >"$T/guard/log.txt" 2>&1
+if [ -z "$HOSTC" ]; then
+  pass "release guard: skipped on a host that reports no codename (fixture)"
+elif python3 -c "
+import json, sys
+T = sys.argv[1]; fix, host = sys.argv[2], sys.argv[3]
+d = json.load(open(T + '/guard/rep.json'))
+fnd = d['findings']
+if not fnd:
+    print('FAIL: guard scan produced no findings to check'); sys.exit(1)
+bad = [f for f in fnd if f.get('distro_release') != host]
+if bad:
+    print('FAIL: finding judged by rows for the cached release:', bad[:3]); sys.exit(1)
+conf = [f for f in fnd if f['confidence'] == 'confirmed']
+if conf:
+    print('FAIL: finding confirmed from another release\\'s rows:', conf[:3]); sys.exit(1)
+if not all('not authority' in ' '.join(f.get('evidence') or []) for f in fnd):
+    print('FAIL: guard finding does not state the release difference'); sys.exit(1)
+html = open(T + '/guard/rep.html').read()
+if 'Release guard' not in html:
+    print('FAIL: HTML does not state the release guard rule'); sys.exit(1)
+sys.exit(0)
+" "$T" "$FIX" "$HOSTC"; then
+  pass "release guard: mismatched host keeps POTENTIAL, names both releases ($FIX vs $HOSTC)"
+else fail "release guard: mismatched host"; cat "$T/guard/log.txt"; fi
+
+# ---- 5d. the same cache IS authority when the host reports that release ------
+python3 - "$T" <<'PY'
+import json, os, sys
+T = sys.argv[1]
+host = open(os.path.join(T, "guard", "fixture.txt")).read().split("\n")[1]
+d = json.load(open(os.path.join(T, "guard", "distro_status.json")))
+d["release"] = host
+json.dump(d, open(os.path.join(T, "guard", "distro_status.json"), "w"))
+PY
+./vscan2026.sh --min-cvss 0 --report "$T/guard/rep2.html" \
+    --json-out "$T/guard/rep2.json" >"$T/guard/log2.txt" 2>&1
+if grep -q "Release guard" "$T/guard/log2.txt"; then
+  fail "release guard fired for a host reporting the cached release"
+elif python3 -c "
+import json, sys
+T = sys.argv[1]; host = sys.argv[2]
+d = json.load(open(T + '/guard/rep2.json'))
+fnd = d['findings']
+if not fnd:
+    print('FAIL: match scan produced no findings to check'); sys.exit(1)
+if any(f.get('distro_release') for f in fnd):
+    print('FAIL: match reported as a release difference'); sys.exit(1)
+if not any(host in ' '.join(f.get('evidence') or []) for f in fnd):
+    print('FAIL: no verdict names the release it was read from'); sys.exit(1)
+sys.exit(0)
+" "$T" "$HOSTC"; then
+  pass "release guard: cached rows still applied when the host reports that release"
+else fail "release guard: matching release"; cat "$T/guard/log2.txt"; fi
+
 export VSCAN_CACHE_DIR="$T/empty"
 mkdir -p "$T/empty"
 if ./vscan2026.sh --update-inc >/dev/null 2>&1; then

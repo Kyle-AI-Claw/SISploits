@@ -1735,6 +1735,45 @@
         },
         "note": "settled is 0 on this host: no observation on this machine is the authority for a membership claim, so the numbers report facts, not verdicts"
       }
+    },
+    "distro_release_guard_2026_12_13": {
+      "method": "the distro cache was pointed at a fixture release that is not this host's, then back to this host's own codename. tests/test_core.py and tests/run_tests.sh (checks 5c and 5d) assert both branches.",
+      "fixture_run": {
+        "cached_release": "noble",
+        "host_reports": "resolute",
+        "usn_pass_guarded": 4395,
+        "findings_after_guard": 4388,
+        "confirmed_from_cached_rows": 0,
+        "tracker_verdicts_read_for_host_release": 8,
+        "tracker_dropped_from_host_release": 6,
+        "cached_tracker_guarded": 2562,
+        "settled_from_host_release_rows": 0
+      },
+      "control_run_2026_12_13": {
+        "source": "local scan of this host, plugins applied, cache release = the codename this host reports (resolute)",
+        "guard_fired": false,
+        "findings": 5417,
+        "confidence": {
+          "confirmed": 118,
+          "potential": 5299
+        },
+        "membership": {
+          "computed": 1785,
+          "unverified": 3632
+        },
+        "plugin_verdicts": {
+          "settled": 0,
+          "qualifies": 98,
+          "identity": 427,
+          "mismatch": 34,
+          "different_program": 2,
+          "orderable": 1174,
+          "cannot_decide": 13435
+        },
+        "note": "identical to measured_run_2026_12_12: on this host the guard changes nothing, because the host reports the release the cache holds rows for"
+      },
+      "rule": "a fix version published for one release is not authority for a host running another release. A host that reports its own codename is judged against that codename; a host that reports none is judged against the cached release as a stated assumption; tracker status rows are not carried across releases.",
+      "suite": "17 checks, 55 unit tests, all passing on 2026-12-13"
     }
   }
 }

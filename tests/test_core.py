@@ -456,6 +456,160 @@ class DistroAccurate(unittest.TestCase):
             import shutil
             shutil.rmtree(d)
 
+    def test_host_on_another_release_is_not_judged_by_cached_rows(self):
+        """The cache holds fix rows for one release; a host reporting another
+        codename is not confirmed or dropped from them."""
+        d = self._dtmp()
+        cache = os.path.join(d, "distro_status.json")
+        with open(cache, "w") as fh:
+            json.dump({"format": 2, "release": "resolute", "count": 1,
+                       "fetched": _dt.datetime.now().isoformat(),
+                       "fixed": {"CVE-2026-CURL": {"curl":
+                                    ["8.18.0-1ubuntu2.9"]}}}, fh)
+        inv = [item("curl", "8.18.0-1ubuntu2.8", "dpkg"),
+               item("noble", "24.04", "os-codename")]
+        f = {"cve": "CVE-2026-CURL", "product": "curl",
+             "version": "8.18.0-1ubuntu2.8", "host": "local",
+             "confidence": v.CONF_CONFIRMED, "srcs": ["dpkg"], "evidence": []}
+        old = v.DISTRO_CACHE
+        try:
+            v.DISTRO_CACHE = cache
+            out, applied = v.resolve_distro_status([f], {"local": inv})
+            self.assertTrue(applied)
+            self.assertEqual(len(out), 1)          # kept, not dropped
+            self.assertEqual(out[0]["confidence"], v.CONF_POTENTIAL)
+            self.assertEqual(out[0].get("distro_release"), "noble")
+            self.assertIn("not authority", " ".join(out[0]["evidence"]))
+        finally:
+            v.DISTRO_CACHE = old
+            import shutil
+            shutil.rmtree(d)
+
+    def test_host_reporting_the_cached_release_is_still_judged(self):
+        d = self._dtmp()
+        cache = os.path.join(d, "distro_status.json")
+        with open(cache, "w") as fh:
+            json.dump({"format": 2, "release": "resolute", "count": 1,
+                       "fetched": _dt.datetime.now().isoformat(),
+                       "fixed": {"CVE-2026-CURL": {"curl":
+                                    ["8.18.0-1ubuntu2.9"]}}}, fh)
+        inv = [item("curl", "8.18.0-1ubuntu2.9", "dpkg"),
+               item("resolute", "26.04", "os-codename")]
+        f = {"cve": "CVE-2026-CURL", "product": "curl",
+             "version": "8.18.0-1ubuntu2.9", "host": "local",
+             "confidence": v.CONF_CONFIRMED, "srcs": ["dpkg"], "evidence": []}
+        old = v.DISTRO_CACHE
+        try:
+            v.DISTRO_CACHE = cache
+            out, _ = v.resolve_distro_status([f], {"local": inv})
+            self.assertEqual(len(out), 0)          # patched on its own release
+            self.assertIsNone(f.get("distro_release"))
+        finally:
+            v.DISTRO_CACHE = old
+            import shutil
+            shutil.rmtree(d)
+
+    def test_host_with_no_codename_is_an_assumption_and_says_so(self):
+        d = self._dtmp()
+        cache = os.path.join(d, "distro_status.json")
+        with open(cache, "w") as fh:
+            json.dump({"format": 2, "release": "resolute", "count": 1,
+                       "fetched": _dt.datetime.now().isoformat(),
+                       "fixed": {"CVE-2026-CURL": {"curl":
+                                    ["8.18.0-1ubuntu2.9"]}}}, fh)
+        inv = [item("curl", "8.18.0-1ubuntu2.8", "dpkg")]   # no codename item
+        f = {"cve": "CVE-2026-CURL", "product": "curl",
+             "version": "8.18.0-1ubuntu2.8", "host": "local",
+             "confidence": v.CONF_CONFIRMED, "srcs": ["dpkg"], "evidence": []}
+        old = v.DISTRO_CACHE
+        try:
+            v.DISTRO_CACHE = cache
+            out, _ = v.resolve_distro_status([f], {"local": inv})
+            self.assertEqual(len(out), 1)
+            self.assertEqual(out[0]["confidence"], v.CONF_CONFIRMED)
+            self.assertIsNone(out[0].get("distro_release"))
+            self.assertIn("resolute", " ".join(out[0]["evidence"]))
+        finally:
+            v.DISTRO_CACHE = old
+            import shutil
+            shutil.rmtree(d)
+
+    def test_tracker_verdict_is_read_for_the_host_release(self):
+        d = self._dtmp()
+        dcache = os.path.join(d, "distro_status.json")
+        with open(dcache, "w") as fh:
+            json.dump({"format": 2, "release": "resolute", "count": 0,
+                       "fetched": _dt.datetime.now().isoformat(), "fixed": {}},
+                      fh)
+        tcache = os.path.join(d, "tracker_status.json")
+        with open(tcache, "w") as fh:
+            json.dump({"CVE-2026-CURL": {"fetched": "2026-12-13T00:00:00",
+                                         "releases": {"noble": {"curl": [
+                                             ["not-affected",
+                                              "code not built in noble"]]}}}}, fh)
+        inv = [item("curl", "8.18.0-1ubuntu2.8", "dpkg"),
+               item("noble", "24.04", "os-codename")]
+        f = {"cve": "CVE-2026-CURL", "product": "curl",
+             "version": "8.18.0-1ubuntu2.8", "host": "local",
+             "confidence": v.CONF_CONFIRMED, "srcs": ["dpkg"],
+             "evidence": [], "score": 9.0, "kev": False}
+        old_d, old_t = v.DISTRO_CACHE, v.TRACKER_CACHE
+        try:
+            v.DISTRO_CACHE, v.TRACKER_CACHE = dcache, tcache
+            out, stats = v.verify_with_tracker([f], {"local": inv})
+            self.assertEqual(len(out), 0)          # tracker dropped it
+            self.assertEqual(stats.get("release_guard"), 1)
+            self.assertEqual(f.get("distro_release"), "noble")
+            joined = " ".join(f["evidence"])
+            self.assertIn("Ubuntu tracker", joined)
+            self.assertIn("noble", joined)
+            self.assertNotIn("resolute", joined)
+        finally:
+            v.DISTRO_CACHE, v.TRACKER_CACHE = old_d, old_t
+            import shutil
+            shutil.rmtree(d)
+
+    def test_cached_tracker_rows_are_not_carried_across_releases(self):
+        d = self._dtmp()
+        dcache = os.path.join(d, "distro_status.json")
+        with open(dcache, "w") as fh:
+            json.dump({"format": 2, "release": "resolute", "count": 0,
+                       "fetched": _dt.datetime.now().isoformat(), "fixed": {}},
+                      fh)
+        tcache = os.path.join(d, "tracker_status.json")
+        with open(tcache, "w") as fh:
+            json.dump({"CVE-2026-CURL": {"fetched": "2026-12-13T00:00:00",
+                                         "releases": {"resolute": {"curl": [
+                                             ["not-affected",
+                                              "code not built in resolute"]]}}}}, fh)
+        mk = lambda: {  # noqa: E731
+            "cve": "CVE-2026-CURL", "product": "curl", "version":
+            "8.18.0-1ubuntu2.8", "host": "local",
+            "confidence": v.CONF_POTENTIAL, "srcs": ["dpkg"], "evidence": [],
+            "membership": "unverified", "score": 9.0}
+        old_d, old_t = v.DISTRO_CACHE, v.TRACKER_CACHE
+        try:
+            v.DISTRO_CACHE, v.TRACKER_CACHE = dcache, tcache
+            # host reports another release: the resolute rows are not authority
+            f = mk()
+            out, dropped, settled = v.resolve_cached_tracker_verdicts(
+                [f], {"local": [item("curl", "8.18.0-1ubuntu2.8", "dpkg"),
+                                item("noble", "24.04", "os-codename")]})
+            self.assertEqual((dropped, settled), (0, 0))
+            self.assertEqual(out[0].get("membership"), "unverified")
+            self.assertEqual(out[0].get("distro_release"), "noble")
+            # host reports the cached release: the rows are authority
+            f = mk()
+            out, dropped, settled = v.resolve_cached_tracker_verdicts(
+                [f], {"local": [item("curl", "8.18.0-1ubuntu2.8", "dpkg"),
+                                item("resolute", "26.04", "os-codename")]})
+            self.assertEqual((dropped, settled), (1, 1))
+            self.assertIn("resolute", " ".join(f["evidence"]))
+        finally:
+            v.DISTRO_CACHE, v.TRACKER_CACHE = old_d, old_t
+            import shutil
+            shutil.rmtree(d)
+
     def test_detection_check_module_not_loaded(self):
         d = self._dtmp()
         detfile = os.path.join(d, "detections.json")
@@ -661,6 +815,44 @@ class PluginCatalog(unittest.TestCase):
         f["membership"] = "computed"
         verdict, ev = v.run_plugin(pl, f, [], memo={})
         self.assertEqual(verdict, "orderable")
+
+    def test_tracker_status_plugin_is_not_authority_for_another_release(self):
+        d = tempfile.mkdtemp(prefix="vscan-dt-")
+        dcache = os.path.join(d, "distro_status.json")
+        tcache = os.path.join(d, "tracker_status.json")
+        with open(dcache, "w") as fh:
+            json.dump({"format": 2, "release": "resolute", "count": 0,
+                       "fetched": _dt.datetime.now().isoformat(), "fixed": {}}, fh)
+        with open(tcache, "w") as fh:
+            json.dump({"CVE-2026-CURL": {"fetched": "2026-12-13T00:00:00",
+                                         "releases": {"resolute": {"curl": [
+                                             ["released", "8.18.0-1ubuntu2.9"]]}}}}, fh)
+        pl = {"id": "curl-tracker_status", "product": "curl",
+             "kind": "tracker_status", "settles_membership": True,
+             "observation": {"cache": "tracker_status.json",
+                             "release": "resolute"}}
+        f = {"cve": "CVE-2026-CURL", "product": "curl",
+             "version": "8.18.0-1ubuntu2.8", "host": "local",
+             "severity": "high", "srcs": ["dpkg"], "evidence": []}
+        old_d, old_t = v.DISTRO_CACHE, v.TRACKER_CACHE
+        try:
+            v.DISTRO_CACHE, v.TRACKER_CACHE = dcache, tcache
+            inv_other = [item("curl", "8.18.0-1ubuntu2.8", "dpkg"),
+                         item("noble", "24.04", "os-codename")]
+            verdict, ev = v.run_plugin(pl, f, inv_other, memo={})
+            self.assertEqual(verdict, "cannot-decide")
+            self.assertIn("this host reports noble", ev)
+            # the same observation settles it for a host that reports the
+            # release the observation was recorded for
+            inv_same = [item("curl", "8.18.0-1ubuntu2.8", "dpkg"),
+                        item("resolute", "26.04", "os-codename")]
+            verdict, ev = v.run_plugin(pl, f, inv_same, memo={})
+            self.assertEqual(verdict, "settled")
+            self.assertIn("resolute", ev)
+        finally:
+            v.DISTRO_CACHE, v.TRACKER_CACHE = old_d, old_t
+            import shutil
+            shutil.rmtree(d)
 
     def test_apply_plugins_records_the_manual_step_for_medium_and_above(self):
         plugins = [{"id": "python-version_identity", "product": "python",

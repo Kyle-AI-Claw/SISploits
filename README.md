@@ -6,13 +6,15 @@ package installs required.
 
 | tool | what it does | version | automated suite |
 | --- | --- | --- | --- |
-| [`vscan2026.sh`](README-vscan2026.md) | CVE scanner: version/config-based detection plus read-only protocol probes, with observation plugins recorded in `detections.json` | v2.4.0 | `bash tests/run_tests.sh` — 15 checks + 49 unit tests |
+| [`vscan2026.sh`](README-vscan2026.md) | CVE scanner: version/config-based detection plus read-only protocol probes, with observation plugins recorded in `detections.json` | v2.4.1 | `bash tests/run_tests.sh` — 17 checks + 55 unit tests |
 | [`cfgscan2026.sh`](README-cfgscan2026.md) | configuration and best-practices scanner, including default-credential checks behind a hard gate | v2.0.0 | `bash tests/run_tests_cfg.sh` — 15 checks |
 | [`netmap2026.sh`](README-netmap2026.md) | network discovery and service mapping: kernel tables, passive frames, protocol queries, cross-checked against `nmap` | v1.1.0 | `bash tests/run_tests_net.sh` — 31 checks |
 | [`orchestrate2026.sh`](README-orchestrate2026.md) | runs the three as a pipeline and writes one combined assessment report | v1.2.3 | `bash tests/run_tests_orch.sh` — 72 checks |
 
-All four suites last ran on 2026-12-12 on the development host and passed (31/0/0 for netmap,
-72/0 for the orchestrator, 15 passed for vscan with 49 unit tests, 15 passed for cfgscan).
+All four suites last passed on the development host: vscan 17 checks + 55 unit tests on
+2026-12-13, netmap 31 checks and the orchestrator 72 checks on 2026-12-12, cfgscan 15 checks
+on 2026-12-12. Run-to-run totals move with the cache and with live network state, so the
+numbers quoted in the docs name the run they came from.
 
 ## Read-only posture and gates
 

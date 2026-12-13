@@ -1,9 +1,10 @@
 ================================================================================
 DeveloperNotes.txt — SISploits project knowledge for future maintainers
 (mostly for a future AI assistant or a human picking this up cold)
-Last updated: 2026-12-12 (vscan2026 v2.4.0 observation-plugin layer, netmap2026 v1.1.0
+Last updated: 2026-12-13 (vscan2026 v2.4.1 release guard for the distro cache, after the
+2026-12-12 v2.4.0 observation-plugin layer, netmap2026 v1.1.0
 after cross-checking port state against nmap 7.98, orchestrate2026 v1.2.3 carrying the
-plugin observation into the combined report. Suites: vscan 15 checks / 49 unit tests,
+plugin observation into the combined report. Suites: vscan 17 checks / 55 unit tests,
 netmap 31 checks, orchestrator 72 checks - all passing on the headless dev host
 ================================================================================
 Network identifiers in the run records below are written by role rather than as live
@@ -48,8 +49,8 @@ break these):
 1. FILE MAP (as of 2026-12-07, updated 2026-12-12)
 --------------------------------------------------------------------------------
   <repository root>/
-    vscan2026.sh          CVE scanner (v2.4.0, ~140KB)
-    cfgscan2026.sh        config scanner (v1.0.0)          [new 2026-12-07]
+    vscan2026.sh          CVE scanner (v2.4.1, ~169KB)
+    cfgscan2026.sh        config scanner (v2.0.0)           [new 2026-12-07]
     detections.json       centralized data file, format 2: curated checks + 47
                           observation plugins + manual_verification record
     vscan2026_data/       vscan cache folder (next to script, portable):
@@ -62,7 +63,7 @@ break these):
     README-cfgscan2026.md quick-start for cfgscan            [new 2026-12-07]
     NOTES.md              living technical doc for vscan (sections 1-9)
     DeveloperNotes.txt    THIS FILE — full context for future AI
-    tests/run_tests.sh    15-group automated suite for vscan (49 unit tests)
+    tests/run_tests.sh    17-check automated suite for vscan (55 unit tests)
     tests/test_core.py    vscan unit tests
     tests/vscan_core.py   extracted vscan core (regenerable — see §4)
     tests/run_tests_cfg.sh cfgscan smoke suite              [new 2026-12-07]
@@ -72,11 +73,12 @@ break these):
     orchestrate2026.sh      one-stop assessment runner / TUI (v1.2.3) [new 2026-12-11]
     README-orchestrate2026.md quick-start for the runner    [new 2026-12-11]
     tests/run_tests_orch.sh runner suite, 72 checks         [new 2026-12-11]
-    versions/             archived prior versions as .tar.gz. Kept OUTSIDE the published
-                          repository and not committed: the historical snapshots contained
+    versions/             no longer in the repository: the prior .tar.gz rollbacks were
+                          removed on 2026-12-12 because the historical snapshots contained
                           environment-specific detail (account name, real addresses,
                           compiled file paths). Where a section below says "Archived:", it
-                          refers to that private rollback record.
+                          refers to those private rollback records, which are not published.
+                          Rollback is git history.
                           Rollback rule for the published repo: re-archive before changing a
                           tool, and keep the archive redacted the same way as the docs.
     (no scan outputs are committed: report.html, assess-report.*, netmap-report.*, the CSVs
@@ -263,15 +265,49 @@ break these):
      1,174, cannot-decide 13,435, remote 0, medium-and-above carrying the manual step 8,320.
      In the same run: membership computed 1,785 / unverified 3,632; confidence confirmed
      118 / potential 5,299; P0 1, P1 62. Suite: 14 checks, 49 unit tests, all passing.
-     Archived: versions/vscan2026-v2.4.0-20261212.tar.gz.
+     Archive: no tarball. The versions/ rollbacks were removed from the repository on
+      2026-12-12, so this iteration is recorded by its commit in the published repo.
+
+   2h. v2.4.1 (2026-12-13): the distro cache is authority for one release only.
+      resolve_distro_status(), verify_with_tracker(), resolve_cached_tracker_verdicts() and
+      the tracker_status plugins all read the cached release for every host, so a host
+      running another codename was judged by rows that do not describe it: a fix version
+      published for release A was treated as proof that a host on release B is patched,
+      and a not-affected status recorded for A was read as a verdict for B.
+      authority_release(inv, cache_release) decides the release per host from that host's
+      own inventory (the os-codename item, read from VERSION_CODENAME):
+        - mismatch: the finding is not confirmed or dropped from the cached rows, stays
+          POTENTIAL (a live service fingerprint still stands), carries distro_release, and
+          the evidence names both releases plus the step a human must take (the tracker for
+          the host's release);
+        - tracker fetches and cached verdicts are keyed by (CVE, release), so no verdict is
+          read from another release's rows; a tracker_status plugin whose recorded release
+          is not the host's reports cannot-decide instead of settling;
+        - a host that reports no codename is judged against the cached release, and the tool
+          states that as an assumption;
+        - each guard branch prints its count, and the HTML methodology section states the
+          rule.
+      Measured 2026-12-13 (recorded in detections.json under manual_verification.
+      distro_release_guard_2026_12_13): cache pointed at a fixture release (noble) that is
+      not this host's (resolute) - USN pass guarded 4,395 findings, 4,388 remain, none
+      confirmed or dropped from the cached rows; the tracker read 8 verdicts for the host's
+      own release (6 dropped from it); the cached-tracker pass guarded 2,562 and settled 0.
+      Re-running with the cache release set to this host's own codename fires no guard and
+      reproduces the 2026-12-12 numbers exactly (5,417 findings, confirmed 118 / potential
+      5,299, membership 1,785 computed / 3,632 unverified, plugin verdicts unchanged), so
+      the guard changes nothing on this host and only refuses to borrow authority across
+      releases.
+      Suite: 17 checks, 55 unit tests, all passing. New suite checks: 5c (a mismatched host
+      is stated, not applied) and 5d (the same cache still applies when the host reports
+      that release).
 
 3. CONVENTIONS / WORKFLOW (follow these for every iteration)
 --------------------------------------------------------------------------------
-  * BEFORE changing vscan2026.sh: archive the current version in versions/
-    as <tool>-v<ver>-<YYYYMMDD>.tar.gz (contents: the script + its data files
-    if small). Bump APP_VER inside the script for each iteration.
+  * BEFORE changing vscan2026.sh: commit the current state (the published repo is
+    git, and the versions/ tarballs are no longer published), then bump APP_VER
+    inside the script for each iteration.
   * After code changes: regenerate tests/vscan_core.py via the sed extraction
-    (§2), run `bash tests/run_tests.sh` (15 groups must pass, 49 unit tests), then run a real
+    (§2), run `bash tests/run_tests.sh` (17 checks must pass, 55 unit tests), then run a real
     local scan and fact-check the top findings/mitigation groups.
   * Keep README (plain language, honest caveats) + NOTES.md updated per
     iteration. Keep DeveloperNotes.txt current.
