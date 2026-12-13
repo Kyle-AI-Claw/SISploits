@@ -520,8 +520,13 @@ break these):
         the wrong reason, and it inherits the suite's stdout pipe, so a run that has
         finished never reports (that is also why the suite should not be piped
         through tail).
-    Test servers bind dynamically chosen free ports, and a fixture whose check expects
-    a specific probe-table port must confirm that port is free before it is used.
+    Test servers bind dynamically chosen free ports, and a fixture whose check expects a
+    specific probe-table port must confirm that port is free before it is used - with
+    SO_REUSEADDR. Without it a port left in TIME_WAIT by the previous run reads as "no free
+    port", and the check skips for the wrong reason: measured 2026-12-13, the nmap
+    cross-check skipped on the second and third run in a row (6379 was in TIME_WAIT, and
+    binding it with SO_REUSEADDR succeeded immediately), and with the picker changed three
+    runs in a row gave 31/0/0 with no skip.
 
 4b. PROTOCOL-PROBE CORRECTIONS (found 2026-12-10 by testing against a
     standards-shaped responder, not against what the scanner expected)

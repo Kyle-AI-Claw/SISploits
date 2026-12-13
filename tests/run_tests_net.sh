@@ -139,6 +139,10 @@ import core
 for p in sorted(core.PROBE_TABLE):
     if core.PROBE_TABLE[p] is core.p_http:
         s = socket.socket()
+        # SO_REUSEADDR so a port left in TIME_WAIT by the previous run is still usable;
+        # without it the picker reports "no free port" and the check skips for the wrong
+        # reason.
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(("127.0.0.1", p))
             print(p)
@@ -183,6 +187,10 @@ import core
 for p in sorted(core.PROBE_TABLE):
     if core.PROBE_TABLE[p] is core.p_redis:
         s = socket.socket()
+        # SO_REUSEADDR so a port left in TIME_WAIT by the previous run is still usable;
+        # without it the picker reports "no free port" and the check skips for the wrong
+        # reason.
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(("127.0.0.1", p))
             print(p)
@@ -287,6 +295,10 @@ import core
 for p in sorted(core.PROBE_TABLE):
     if core.PROBE_TABLE[p] is core.p_http:
         s = socket.socket()
+        # SO_REUSEADDR so a port left in TIME_WAIT by the previous run is still usable;
+        # without it the picker reports "no free port" and the check skips for the wrong
+        # reason.
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(("127.0.0.1", p))
             print(p)
@@ -526,6 +538,10 @@ import core
 for p in sorted(core.PROBE_TABLE):
     if core.PROBE_TABLE[p] is core.p_tls:
         s = socket.socket()
+        # SO_REUSEADDR so a port left in TIME_WAIT by the previous run is still usable;
+        # without it the picker reports "no free port" and the check skips for the wrong
+        # reason.
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(("127.0.0.1", p))
             print(p)
