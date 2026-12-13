@@ -198,7 +198,7 @@ run, passive windows included, and the report shows how long the run took.
 
 ## Testing status
 
-`bash tests/run_tests_net.sh` — 31 checks, all passing (2026-12-12): compile +
+`bash tests/run_tests_net.sh` — 31 checks, all passing (2026-12-13): compile +
 `--version`, the gated catalogue matching what the code actually gates, gate
 refusal (nothing gated runs without approval and nothing is tagged), gate
 approval audit trail (the executed id is recorded and the observation is tagged),

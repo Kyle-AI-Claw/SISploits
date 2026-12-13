@@ -5,7 +5,8 @@ Last updated: 2026-12-13 (vscan2026 v2.4.1 release guard for the distro cache, a
 2026-12-12 v2.4.0 observation-plugin layer, netmap2026 v1.1.0
 after cross-checking port state against nmap 7.98, orchestrate2026 v1.2.3 carrying the
 plugin observation into the combined report. Suites: vscan 17 checks / 55 unit tests,
-netmap 31 checks, orchestrator 72 checks - all passing on the headless dev host
+netmap 31 checks, orchestrator 72 checks - all passing on the headless dev host after the
+2026-12-13 test-suite fixture-hygiene fix
 ================================================================================
 Network identifiers in the run records below are written by role rather than as live
 addresses, so the published repository does not name a network: "this host" is the
@@ -505,11 +506,22 @@ break these):
       - Container posture states running vs stopped, so a stopped container's
         config gaps are not read as a live exposure.
 
-    TEST-SUITE HYGIENE (learned the hard way): store background test-server PIDs
-    and kill those PIDs in the trap ('kill %s' is not a valid job reference), and
-    do not pipe the suite through tail — a leftover serve_forever() server inherits
-    the pipe's stdout and tail never sees EOF, so the run looks hung although the
-    suite finished. Test servers bind dynamically chosen free ports.
+    TEST-SUITE HYGIENE (learned the hard way, measured 2026-12-13 in
+    tests/run_tests_net.sh): store background test-server PIDs and kill those PIDs
+    in the trap ('kill %s' is not a valid job reference). Two rules follow from that:
+      - every fixture is launched through one helper (bg()) that records its PID, so
+        the trap knows it. A fixture started inside a subshell, or with a heredoc on
+        the call, cannot be recorded — $! is not the fixture in those cases, and the
+        trap then kills a different PID. That is what left two servers alive after a
+        passing run on 2026-12-12.
+      - every fixture carries its own alarm (signal.alarm from NETTEST_LIMIT), so one
+        that is never connected to exits on its own instead of waiting forever in
+        accept(). A leftover fixture holds a port, which makes a later check skip for
+        the wrong reason, and it inherits the suite's stdout pipe, so a run that has
+        finished never reports (that is also why the suite should not be piped
+        through tail).
+    Test servers bind dynamically chosen free ports, and a fixture whose check expects
+    a specific probe-table port must confirm that port is free before it is used.
 
 4b. PROTOCOL-PROBE CORRECTIONS (found 2026-12-10 by testing against a
     standards-shaped responder, not against what the scanner expected)
@@ -725,7 +737,9 @@ break these):
   target, bad input).
 
   Validation as of 2026-12-10, extended 2026-12-11/12 by cross-checking against nmap:
-    - tests/run_tests_net.sh: 31 checks, 0 failed, 0 skipped (2026-12-12).
+    - tests/run_tests_net.sh: 31 checks, 0 failed, 0 skipped (2026-12-13, re-run after the
+      fixture-hygiene fix; the run takes about 15 s and leaves no fixture process or temp
+      directory behind).
     - nmap 7.98 is installed and used as the independent authority for port state, not for
       service naming (nmap names a port from its service table; netmap names a service only
       when the service answered a query it was allowed to send). Measured, 2026-12-12, same

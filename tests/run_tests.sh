@@ -8,7 +8,16 @@ cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 T=$(mktemp -d "${TMPDIR:-/tmp}/vscan-tests.XXXXXX")
 PASS=0; FAIL=0
-trap 'rm -rf "$T"; pkill -f "http.server 8000" 2>/dev/null' EXIT
+# Two rules keep a fixture from outliving the run: every fixture is launched through bg(),
+# so its PID is known to the trap, and every fixture carries its own alarm (NETTEST_LIMIT)
+# so one that is never connected to exits on its own. A leftover fixture holds a port, which
+# makes a later check fail for the wrong reason, and it inherits the run's stdout pipe, so a
+# finished run never reports. The PID is recorded rather than matched with pkill: a pattern
+# match can hit the command line that started the run and SIGTERM the suite itself (exit 143).
+PIDS=""
+bg() { "$@" & LASTPID=$!; PIDS="$PIDS $LASTPID"; }
+trap 'rm -rf "$T"; kill $PIDS 2>/dev/null' EXIT
+export NETTEST_LIMIT=${NETTEST_LIMIT:-900}
 
 pass() { echo "[PASS] $*"; PASS=$((PASS+1)); }
 fail() { echo "[FAIL] $*"; FAIL=$((FAIL+1)); }
@@ -168,8 +177,12 @@ else fail "integration: FP regression + JSON/HTML structure"; fi
 
 # ---- 4. probe fingerprint test (local HTTP service on 127.0.0.1:8000) ------
 mkdir -p "$T/www"; echo hi > "$T/www/index.html"
-(cd "$T/www" && python3 -m http.server 8000 --bind 127.0.0.1 \
-     >/dev/null 2>&1 &)
+bg python3 -c "
+import http.server, os, signal, sys
+signal.signal(signal.SIGALRM, lambda *a: sys.exit(0))
+signal.alarm(int(os.environ.get('NETTEST_LIMIT', '900')))
+os.chdir(sys.argv[1])
+http.server.HTTPServer(('127.0.0.1', 8000), http.server.SimpleHTTPRequestHandler).serve_forever()" "$T/www" >/dev/null 2>&1
 sleep 1
 ./vscan2026.sh 127.0.0.1 --ports 8000 --min-cvss 10 \
     --report "$T/rep2.html" --json-out "$T/rep2.json" >"$T/probe.log" 2>&1

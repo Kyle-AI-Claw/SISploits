@@ -8,8 +8,16 @@ set -u
 cd "$(dirname "$0")/.." || exit 2
 PASS=0; FAIL=0; SKIP=0
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/nettest.XXXXXX")
-SRV=""; SRV2=""; SRV3=""; SRV4=""
-trap 'rm -rf "$WORK"; kill $SRV $SRV2 $SRV3 $SRV4 2>/dev/null' EXIT
+# Two rules keep a fixture from outliving the run:
+#   - every fixture is launched through bg(), so its PID is known to the trap;
+#   - every fixture carries its own alarm (NETTEST_LIMIT below), so one that is never
+#     connected to exits on its own instead of blocking in accept() forever.
+# A leftover fixture holds a port, which makes a later check skip for the wrong reason,
+# and it inherits the run's stdout pipe, so a finished run never reports.
+PIDS=""
+bg() { "$@" & LASTPID=$!; PIDS="$PIDS $LASTPID"; }
+trap 'rm -rf "$WORK"; kill $PIDS 2>/dev/null' EXIT
+export NETTEST_LIMIT=${NETTEST_LIMIT:-900}
 
 ok()   { echo "[PASS] $1"; PASS=$((PASS+1)); }
 bad()  { echo "[FAIL] $1"; FAIL=$((FAIL+1)); }
@@ -64,17 +72,23 @@ then ok "gated catalog matches implemented gates"; else bad "gated catalog match
 #    the request bytes, so the function code the tool actually sent is checked.
 P_MOD=$(freep)
 cat > "$WORK/modbus.py" <<'EOF'
-import socket, struct, sys
+import os, signal, socket, struct, sys
+signal.signal(signal.SIGALRM, lambda *a: sys.exit(0))
+signal.alarm(int(os.environ.get("NETTEST_LIMIT", "900")))
+
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(5)
-c, _ = s.accept()
+try:
+    c, _ = s.accept()
+except Exception:
+    sys.exit(0)
 req = c.recv(64)
 fc = req[7] if len(req) > 7 else 0
 open(sys.argv[2], "w").write(str(fc))
 c.sendall(struct.pack(">IHB", 1, 0, 1) + struct.pack(">BB", fc | 0x80, 2))  # exception
 c.close(); s.close()
 EOF
-python3 "$WORK/modbus.py" "$P_MOD" "$WORK/fc.txt" & SRV=$!
+bg python3 "$WORK/modbus.py" "$P_MOD" "$WORK/fc.txt"; MODPID=$LASTPID
 sleep 1
 python3 - "$WORK" "$P_MOD" <<'EOF'
 import sys, types
@@ -88,14 +102,16 @@ s = core.p_modbus("127.0.0.1", int(sys.argv[2]))
 print("probe result:", s and s["service"], s and s.get("extra"))
 EOF
 FC=$(cat "$WORK/fc.txt" 2>/dev/null)
-kill $SRV 2>/dev/null
+kill $MODPID 2>/dev/null
 if [ "$FC" = "3" ] || [ "$FC" = "4" ]; then
   ok "Modbus probe sent a read function code only ($FC)"
 else bad "Modbus probe sent a read function code only ($FC)"; fi
 
 # 4. HTTP mirror used by the gate tests
 cat > "$WORK/mirror.py" <<'EOF'
-import http.server, sys
+import http.server, os, signal, sys
+signal.signal(signal.SIGALRM, lambda *a: sys.exit(0))
+signal.alarm(int(os.environ.get("NETTEST_LIMIT", "900")))
 class H(http.server.BaseHTTPRequestHandler):
     def _send(self, code, extra=None, body=b"ok"):
         self.send_response(code)
@@ -109,6 +125,9 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_TRACE(self):
         self._send(200, None, b"echo")
     def log_message(self, *a): pass
+    # The probe opens a connection and closes it without sending a request, so a reset is
+    # expected here; printing the traceback would make a passing run look like a failure.
+    def handle_error(self, request, client_address): pass
 http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 EOF
 # The tool dispatches probes by port, so the mirror has to sit on a port the probe
@@ -131,7 +150,7 @@ for p in sorted(core.PROBE_TABLE):
 EOF
 )
 if [ -n "$P_HTTP" ]; then
-  python3 "$WORK/mirror.py" "$P_HTTP" & SRV=$!
+  bg python3 "$WORK/mirror.py" "$P_HTTP"
   sleep 1
   printf '127.0.0.1,%s\n' "$P_HTTP" > "$WORK/t.txt"
 fi
@@ -179,7 +198,9 @@ EOF
       # A RESP responder that records what it was asked. A connection that asks for
       # nothing stays open but answers nothing, which is what nmap sees.
       cat > "$WORK/resp.py" <<'EOF'
-import socket, sys
+import os, signal, socket, sys
+signal.signal(signal.SIGALRM, lambda *a: sys.exit(0))
+signal.alarm(int(os.environ.get("NETTEST_LIMIT", "900")))
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(5)
 for _ in range(10):
@@ -198,7 +219,7 @@ for _ in range(10):
     finally:
         c.close()
 EOF
-      python3 "$WORK/resp.py" "$P_RD" "$WORK/resp_recv.txt" & SRV4=$!
+      bg python3 "$WORK/resp.py" "$P_RD" "$WORK/resp_recv.txt"
       sleep 1
       printf '127.0.0.1,%s\n' "$P_RD" > "$WORK/rd.txt"
       # Scan all three ports from one hosts file so the same set is compared with nmap.
@@ -277,8 +298,10 @@ for p in sorted(core.PROBE_TABLE):
 EOF
 )
       if [ -n "$P_SILENT" ]; then
-        (python3 -c "
-import socket, time
+        bg python3 -c "
+import os, signal, socket, sys, time
+signal.signal(signal.SIGALRM, lambda *a: sys.exit(0))
+signal.alarm(int(os.environ.get('NETTEST_LIMIT', '900')))
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(('127.0.0.1', $P_SILENT)); s.listen(5)
 for _ in range(6):
@@ -287,7 +310,7 @@ for _ in range(6):
     except Exception:
         break
     time.sleep(2)
-    c.close()" &)
+    c.close()"
         sleep 1
         printf '127.0.0.1,%s\n' "$P_SILENT" > "$WORK/silent.txt"
         nmap -Pn -p "$P_SILENT" --reason -oX "$WORK/silent_nmap.xml" 127.0.0.1 >/dev/null 2>&1
@@ -359,10 +382,15 @@ sys.exit(0 if has and not counts.get('lldp') and not counts.get('bpdu') else 1)"
   #    labels it from that content, and says plainly that it asked for nothing.
   P_G=$(freep)
   cat > "$WORK/greeting.py" <<'EOF'
-import socket, sys
+import os, signal, socket, sys
+signal.signal(signal.SIGALRM, lambda *a: sys.exit(0))
+signal.alarm(int(os.environ.get("NETTEST_LIMIT", "900")))
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(5)
-c, _ = s.accept()
+try:
+    c, _ = s.accept()
+except Exception:
+    sys.exit(0)
 c.sendall(b"220 fake ESMTP test banner\r\n")
 try:
     c.recv(64)
@@ -370,7 +398,7 @@ except Exception:
     pass
 c.close(); s.close()
 EOF
-  python3 "$WORK/greeting.py" "$P_G" & SRV2=$!
+  bg python3 "$WORK/greeting.py" "$P_G"
   sleep 1
   printf '127.0.0.1,%s\n' "$P_G" > "$WORK/g.txt"
   ./netmap2026.sh --iface "$IFACE" --hosts "$WORK/g.txt" --ports "$P_G" \
@@ -511,11 +539,13 @@ EOF
   if [ -n "$P_TLS" ]; then
     # The port must actually be listening, otherwise there is nothing to report and
     # the test would pass for the wrong reason.
-    python3 -c "
-import socket, time
+    bg python3 -c "
+import os, signal, socket, sys
+signal.signal(signal.SIGALRM, lambda *a: sys.exit(0))
+signal.alarm(int(os.environ.get('NETTEST_LIMIT', '900')))
 s = socket.socket(); s.bind(('127.0.0.1', $P_TLS)); s.listen(5)
-time.sleep(20)" & TLSSRV=$!
-    SRV3=$TLSSRV
+signal.pause()"
+    TLSSRV=$LASTPID
     sleep 1
     printf '127.0.0.1,%s\n' "$P_TLS" > "$WORK/tls.txt"
     ./netmap2026.sh --iface "$IFACE" --hosts "$WORK/tls.txt" --ports "$P_TLS" \
@@ -642,7 +672,9 @@ sys.exit(0 if f and not any(x['severity'] in ('HIGH', 'CRITICAL') for x in f)
 fi
 
 # 20. probe encodings re-derived from the specs, checked against shape-correct answers
-if python3 - "$WORK" <<'EOF'
+# Exit 3 from the block means the fixture could not be reached, which is stated as a skip
+# instead of a failure.
+python3 - "$WORK" <<'EOF'
 import json, re, socket, struct, sys, threading, time, types
 sys.path.insert(0, sys.argv[1])
 import core
@@ -691,9 +723,22 @@ good.append(struct.unpack("<I", hdr[4:8])[0] == 64)
 # DNS refused AXFR must not be reported as a zone transfer. A resolver that
 # answers a SOA query with RA set but refuses QTYPE 255 must produce the
 # recursion finding only.
+# Bind the TCP side first and then the UDP side on the same port. The other order picks a
+# port that UDP happens to get, and the TCP side can already be taken by another process:
+# the fixture then answers nothing and the check fails for the wrong reason. A port that
+# cannot be bound is stated as a skip, not as a failed encoding.
+ts0 = socket.socket(); ts0.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+try:
+    ts0.bind(("127.0.0.1", 0))
+except OSError as e:
+    print("fixture port could not be bound:", e); sys.exit(3)
+port = ts0.getsockname()[1]
+ts0.listen(5)
 udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-udp.bind(("127.0.0.1", 0))
-port = udp.getsockname()[1]
+try:
+    udp.bind(("127.0.0.1", port))
+except OSError as e:
+    print("fixture port could not be bound:", e); sys.exit(3)
 
 def build(msg, refused):
     q = msg[12:]
@@ -702,8 +747,7 @@ def build(msg, refused):
     return msg[:2] + struct.pack(">HHHHH", flags2, an, 0, 0, 0) + q
 
 def tcp_server():
-    ts = socket.socket(); ts.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    ts.bind(("127.0.0.1", port)); ts.listen(5)
+    ts = ts0
     while True:
         try:
             c, _ = ts.accept()
@@ -746,17 +790,26 @@ good.append(extra.get("axfr_transferred") is False and not extra.get("axfr_recor
 # Single-message multi-record answer, the live false positive: a resolver that
 # answers QTYPE 255 with 13 records in ONE message (the root zone answers that way)
 # has not transferred a zone.
+# A second fixture on its own port, so the two answers are not mixed.
+ts1 = socket.socket(); ts1.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+try:
+    ts1.bind(("127.0.0.1", 0))
+except OSError as e:
+    print("fixture port could not be bound:", e); sys.exit(3)
+port2 = ts1.getsockname()[1]
+ts1.listen(5)
 p2 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-p2.bind(("127.0.0.1", 0))
-port2 = p2.getsockname()[1]
+try:
+    p2.bind(("127.0.0.1", port2))
+except OSError as e:
+    print("fixture port could not be bound:", e); sys.exit(3)
 
 def build2(msg):
     q = msg[12:]
     return msg[:2] + struct.pack(">HHHHH", 0x8180, 1, 13, 0, 0) + q
 
 def tcp_server2():
-    ts = socket.socket(); ts.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    ts.bind(("127.0.0.1", port2)); ts.listen(5)
+    ts = ts1
     while True:
         try:
             c, _ = ts.accept()
@@ -816,8 +869,14 @@ for n, g in enumerate(good, 1):
         print("  failed check", g_desc[n - 1])
 sys.exit(0 if all(good) else 1)
 EOF
-then ok "probe encodings (ARP fields, NTP mode bits, DNS flags, refused AXFR) match the specs"
-else bad "probe encodings (ARP fields, NTP mode bits, DNS flags, refused AXFR) match the specs"; fi
+rc=$?
+if [ "$rc" -eq 3 ]; then
+  skip "probe encodings (fixture port could not be bound)"
+elif [ "$rc" -eq 0 ]; then
+  ok "probe encodings (ARP fields, NTP mode bits, DNS flags, refused AXFR) match the specs"
+else
+  bad "probe encodings (ARP fields, NTP mode bits, DNS flags, refused AXFR) match the specs"
+fi
 
 # 21. a refused gate must still allow the connection to be recorded, because opening a
 #     connection is not the gated action. The fixture records what it received: with the
@@ -853,7 +912,9 @@ EOF
   GATE=$(printf "%s" "$PG" | cut -d" " -f2)
   if [ -n "$P_G" ]; then
     cat > "$WORK/rec.py" <<'EOF'
-import socket, sys
+import os, signal, socket, sys
+signal.signal(signal.SIGALRM, lambda *a: sys.exit(0))
+signal.alarm(int(os.environ.get("NETTEST_LIMIT", "900")))
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(5)
 s.settimeout(12)
@@ -875,10 +936,10 @@ for _ in range(4):
         c.close()
 EOF
     printf '127.0.0.1,%s\n' "$P_G" > "$WORK/g.txt"
-    python3 "$WORK/rec.py" "$P_G" "$WORK/got.txt" & SRV5=$!
+    bg python3 "$WORK/rec.py" "$P_G" "$WORK/got.txt"
     ./netmap2026.sh --iface "$IFACE" --hosts "$WORK/g.txt" --ports "$P_G" --sniff 0 \
         --quiet --output-dir "$WORK/gate_refused" >/dev/null 2>&1
-    kill $SRV5 2>/dev/null
+    kill $LASTPID 2>/dev/null
     if python3 -c "
 import json, sys
 d = json.load(open('$WORK/gate_refused/netmap-report.json'))
@@ -939,8 +1000,12 @@ EOF
 )
   if [ -n "$OWN" ]; then
     P_OWN=$(freep)
-    (python3 - "$OWN" "$P_OWN" <<'EOF' &
-import socket, sys
+    # A heredoc on a backgrounded function call does not reach the child's stdin, so the
+    # fixture is written to a file first and then launched through bg().
+    cat > "$WORK/own.py" <<'EOF'
+import os, signal, socket, sys
+signal.signal(signal.SIGALRM, lambda *a: sys.exit(0))
+signal.alarm(int(os.environ.get("NETTEST_LIMIT", "900")))
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("0.0.0.0", int(sys.argv[2]))); s.listen(5)
 for _ in range(4):
@@ -955,7 +1020,7 @@ for _ in range(4):
     finally:
         c.close()
 EOF
-)
+    bg python3 "$WORK/own.py" "$OWN" "$P_OWN"
     sleep 1
     printf '%s,%s\n' "$OWN" "$P_OWN" > "$WORK/own.txt"
     ./netmap2026.sh --iface "$IFACE" --hosts "$WORK/own.txt" --ports "$P_OWN" \

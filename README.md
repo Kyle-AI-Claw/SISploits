@@ -12,8 +12,8 @@ package installs required.
 | [`orchestrate2026.sh`](README-orchestrate2026.md) | runs the three as a pipeline and writes one combined assessment report | v1.2.3 | `bash tests/run_tests_orch.sh` — 72 checks |
 
 All four suites last passed on the development host: vscan 17 checks + 55 unit tests on
-2026-12-13, netmap 31 checks and the orchestrator 72 checks on 2026-12-12, cfgscan 15 checks
-on 2026-12-12. Run-to-run totals move with the cache and with live network state, so the
+2026-12-13, netmap 31 checks on 2026-12-13, and the orchestrator 72 checks and cfgscan 15
+checks on 2026-12-12 (both re-ran green on 2026-12-13). Run-to-run totals move with the cache and with live network state, so the
 numbers quoted in the docs name the run they came from.
 
 ## Read-only posture and gates

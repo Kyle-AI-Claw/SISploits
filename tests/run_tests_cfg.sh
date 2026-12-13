@@ -5,7 +5,13 @@ set -u
 cd "$(dirname "$0")/.." || exit 2
 PASS=0; FAIL=0
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/cfgtest.XXXXXX")
-trap 'rm -rf "$WORK"; kill $SRV $SRV2 $SRV3 2>/dev/null' EXIT
+# Every fixture is launched through bg(), so the trap knows its PID. A fixture that is
+# never connected to carries its own alarm, so it cannot outlive the run: a leftover
+# fixture holds a port, which makes a later check fail for the wrong reason.
+PIDS=""
+bg() { "$@" & LASTPID=$!; PIDS="$PIDS $LASTPID"; }
+trap 'rm -rf "$WORK"; kill $PIDS 2>/dev/null' EXIT
+export NETTEST_LIMIT=${NETTEST_LIMIT:-900}
 
 ok()   { echo "[PASS] $1"; PASS=$((PASS+1)); }
 bad()  { echo "[FAIL] $1"; FAIL=$((FAIL+1)); }
@@ -48,7 +54,9 @@ else bad "cred module declined => 0 attempts"; fi
 # 4. credential approval path: default admin/admin accepted on a
 #    controlled Basic-auth server => CRITICAL finding, attempts>0
 cat > "$WORK/basicauth.py" <<'EOF'
-import base64, http.server, sys
+import base64, http.server, os, signal, sys
+signal.signal(signal.SIGALRM, lambda *a: sys.exit(0))
+signal.alarm(int(os.environ.get("NETTEST_LIMIT", "900")))
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         ok = self.headers.get("Authorization", "") == \
@@ -62,7 +70,7 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 EOF
 P1=$(freep)
-python3 "$WORK/basicauth.py" "$P1" & SRV=$!
+bg python3 "$WORK/basicauth.py" "$P1"; SRV=$LASTPID
 sleep 1
 printf '127.0.0.1,%s\n' "$P1" > "$WORK/t.txt"
 echo "APPROVE" | ./cfgscan2026.sh --hosts "$WORK/t.txt" --credential-check \
@@ -79,7 +87,12 @@ else bad "cred module approved: default accepted => CRITICAL"; fi
 
 # 5. remote mode with targets file (open port + closed port)
 P2=$(freep)
-python3 -m http.server "$P2" --bind 127.0.0.1 >/dev/null 2>&1 & SRV2=$!
+bg python3 -c "
+import http.server, os, signal, sys
+signal.signal(signal.SIGALRM, lambda *a: sys.exit(0))
+signal.alarm(int(os.environ.get('NETTEST_LIMIT', '900')))
+http.server.HTTPServer(('127.0.0.1', $P2), http.server.SimpleHTTPRequestHandler).serve_forever()" >/dev/null 2>&1
+SRV2=$LASTPID
 sleep 1
 printf '127.0.0.1,%s\n127.0.0.99,%s\n' "$P2" "$P2" > "$WORK/t2.txt"
 ./cfgscan2026.sh --hosts "$WORK/t2.txt" --json-out "$WORK/r.json" \
@@ -145,7 +158,7 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 EOF
 P3=$(freep)
-python3 "$WORK/webmirror.py" "$P3" & SRV3=$!
+bg python3 "$WORK/webmirror.py" "$P3"; SRV3=$LASTPID
 sleep 1
 printf '127.0.0.1,%s\n' "$P3" > "$WORK/t3.txt"
 ./cfgscan2026.sh --hosts "$WORK/t3.txt" --json-out "$WORK/a0.json" >/dev/null 2>&1
